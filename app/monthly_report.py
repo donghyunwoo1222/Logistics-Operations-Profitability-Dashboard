@@ -1,0 +1,155 @@
+"""월간 운영 보고서(이슈 #29, AX-4): 규칙으로 Markdown 한 편을 만든다. LLM·난수·외부 호출 없음 → 같은 입력은 같은 문서.
+
+- 관측 → 가설 → 확인할 자료 순서. 가설은 '가능성'과 '추가 확인 필요'로 끝낸다(인과 단정 금지, report.py 규칙 재사용).
+- 문장 수치는 calc/review_queue 반환값에서만 온다. 문장을 만든 뒤 allowed(근거 수치 집합)를 calc 결과에서 따로 모아
+  number_guard 로 대조한다: 문장 쪽 숫자와 계산 결과가 어긋나면 build() 가 guard 실패를 돌려준다.
+- 자료 없는 월·범위는 0 이 아니라 '자료 없음'으로 쓴다.
+- 제안: 운영비 증감률은 calc 가 주지 않아 report.py 처럼 calc._change 를 쓴다(calc 가 mom.opex_change 를 주면 삭제).
+"""
+from __future__ import annotations
+
+from app import calc, number_guard, report, review_queue
+from app.delay import CAUSE_LABEL_KO
+
+NO_DATA = report.NO_DATA
+CENTERS, NAMES, TARGET = report.CENTERS, report.CENTER_NAMES, report.TARGET
+SEE_UI = "아래 '센터 지연 상세'에서 주문 단위로 확인"  # report.py 문구는 화면 기준이라 문서용으로 바꿔 쓴다
+SEE_DOC = "아래 '영남권 C 센터 지연 분류'와 주문 단위 자료에서 확인"
+DISCLAIMER = "가상 데이터입니다. 모든 거래·고객·센터·비용·실적은 가상이며 실제 회사 데이터와 무관합니다."
+
+
+def _mm(krw) -> float:
+    return float(f"{krw / 1e6:.1f}")
+
+
+def _pct(x) -> float:
+    return float(f"{x * 100:.1f}")
+
+
+def _flatten(obj, out: set) -> None:
+    """calc 결과의 모든 숫자를 표시 단위(원·백만원·%)로 모은다. 보고서 문장이 쓸 수 있는 값의 상한이다."""
+    if isinstance(obj, dict):
+        for v in obj.values():
+            _flatten(v, out)
+    elif isinstance(obj, (list, tuple)):
+        out.add(len(obj))
+        for v in obj:
+            _flatten(v, out)
+    elif isinstance(obj, bool) or obj is None or isinstance(obj, str):
+        return
+    elif isinstance(obj, int):
+        out.update((obj, _mm(obj)))
+    elif isinstance(obj, float):
+        out.update((obj, _pct(obj)))
+
+
+def _p(x) -> str:
+    return NO_DATA if x is None else f"{x * 100:.1f}%"
+
+
+def _sp(x) -> str:
+    return NO_DATA if x is None else f"{x * 100:+.1f}%"
+
+
+def _m(krw) -> str:
+    return f"{krw / 1e6:,.1f}".removesuffix(".0")
+
+
+def _section(title: str, lines: list[str]) -> list[str]:
+    return ["", f"## {title}", "", *lines]
+
+
+def build(conn, month: str) -> dict:
+    """{status, reason, markdown, allowed}. status: ok | no_data | invalid. allowed 는 number_guard.check 의 두 번째 인자."""
+    s = calc.get_month_summary(conn, month)
+    if s["status"] != "ok":
+        label = NO_DATA if s["status"] == "no_data" else "입력 오류"
+        md = f"# 월간 운영 보고서 {month}\n\n> {DISCLAIMER}\n\n{label}: {s['reason']}\n"
+        return {"status": s["status"], "reason": s["reason"], "markdown": md, "allowed": _base_allowed(month, {})}
+    d = s["data"]
+    prev = calc.get_month_summary(conn, calc._prev_month(month))
+    pd_ = prev["data"] if prev["status"] == "ok" else None
+    opex_ch = calc._change(d["opex"], pd_["opex"]) if pd_ else None
+    mom = d["mom"]
+    nums: set = set()
+    _flatten(s["data"], nums)
+    if opex_ch is not None:
+        nums.add(_pct(opex_ch))
+
+    L = [f"# 월간 운영 보고서 {month}", "", f"> {DISCLAIMER}", "",
+         f"범위: 기간 {month} · 센터 전체 · 고객 전체 · 금액 단위 백만원. 수치는 calc 집계 결과이며 이 문서에서 다시 계산하지 않습니다."]
+
+    # 1. KPI
+    L += _section("핵심 지표", [
+        "| 지표 | 값 | 전월 대비 | 근거 지표 |", "|---|---|---|---|",
+        f"| 매출 | {_m(d['revenue'])} | {_sp(mom['revenue_change'])} | 월 매출 합계 |",
+        f"| 운영비 | {_m(d['opex'])} | {_sp(opex_ch)} | 인건비·운송비·기타 합계 |",
+        f"| 영업이익 | {_m(d['operating_profit'])} | {_sp(mom['profit_change'])} | 매출 − 운영비 |",
+        f"| 이익률 | {_p(d['margin'])} | 전월 비교값 미제공 | 영업이익 ÷ 매출 |",
+    ])
+
+    # 2. 관측·가설·확인 (report v1 문장 재사용)
+    rep = report.build_report(conn, month)
+    sec = []
+    if rep["status"] == "ok":
+        for title, key in (("관측", "observations"), ("가설 (확인 전)", "hypotheses"), ("확인할 자료", "checks")):
+            sec += [f"**{title}**", ""]
+            items = rep["data"][key]
+            sec += [f"- {i['text']} (근거: {i['evidence'].replace(SEE_UI, SEE_DOC)})" for i in items] or [f"- {NO_DATA}: 이 범위에서 해당 항목이 없습니다."]
+            sec.append("")
+        nums.update((_pct(TARGET), 0))
+    else:
+        sec = [f"{NO_DATA}: {rep['reason']}"]
+    L += _section("관측 · 가설 · 확인할 자료", sec)
+
+    # 3. 센터 정시율
+    rows, any_c = ["| 센터 | 정시 / 대상 | 정시율 | 목표 97.0% |", "|---|---|---|---|"], False
+    for c in CENTERS:
+        r = calc.get_month_summary(conn, month, c)
+        o = r["data"]["on_time"] if r["status"] == "ok" else None
+        if not o or not o["total"]:
+            rows.append(f"| {NAMES[c]} | {NO_DATA} | {NO_DATA} | {NO_DATA} |")
+            continue
+        any_c = True
+        _flatten(o, nums)
+        rows.append(f"| {NAMES[c]} | {o['on_time']:,} / {o['total']:,} | {_p(o['rate'])} | {'충족' if o['rate'] >= TARGET else '미달'} |")
+    L += _section("센터별 정시 출고율", rows if any_c else [f"{NO_DATA}: {month} 은 센터별 자료가 없습니다."])
+
+    # 4. C센터 지연 원인 분류
+    cd = calc.get_center_delay(conn, month, "C")
+    if cd["status"] == "ok":
+        x = cd["data"]
+        _flatten(x, nums)
+        cl = [f"- 영남권 C 지연 {x['delay_count']:,}건 (대상 {x['total']:,}건, 정시 {x['on_time']:,}건). 목표 정시 {x['target_on_time']:,}건에 {x['gap_to_target']:,}건 부족.",
+              "- 원인 분류는 주문별 규칙 분류의 건수이며, 미확인은 다른 원인에 넣지 않았습니다.", "",
+              "| 분류 | 건수 |", "|---|---|"]
+        cl += [f"| {CAUSE_LABEL_KO[k['cause']]} | {k['count']:,} |" for k in x["causes"]]
+        cl.append("")
+        cl.append("가설: 건수가 큰 분류의 공정 기록을 보면 개선 대상을 좁힐 수 있을 가능성이 있습니다. 어느 공정이 실제로 늦는지는 추가 확인 필요.")
+    else:
+        cl = [f"{NO_DATA}: {cd['reason']}"]
+    L += _section("영남권 C 센터 지연 분류", cl)
+
+    # 5. 정산 불일치 + 6. 검토 큐
+    rec, q = calc.reconcile_settlement(conn, month), review_queue.build_queue(conn, month)
+    if rec["status"] == "ok" and q["status"] == "ok":
+        r, qs = rec["data"], q["data"]["summary"]
+        _flatten(r, nums)
+        _flatten(qs, nums)
+        st = [f"- 청구 {qs['total']:,}행 중 일치 {r['matched']:,}행, 단가 불일치 {len(r['mismatches']):,}행, 보류 {len(r['held']):,}행.",
+              "- 보류는 계약 단가 없음·단위 불일치·중복 청구 의심으로 자동 판정하지 않은 행입니다. 확인할 자료: 계약 단가표, 실적 확정 수량."]
+        qd = [f"- 검토 대상 {qs['queued']:,}행 (전체의 {_p(qs['review_ratio'])}): 미결 {qs['pending']:,}, 승인 {qs['approved']:,}, 보류 {qs['on_hold']:,}, 거절 {qs['rejected']:,}."]
+    else:
+        st = qd = [f"{NO_DATA}: {rec['reason'] or q['reason']}"]
+    L += _section("정산 불일치", st) + _section("검토 큐 현황", qd)
+
+    L += ["", "---", "규칙 기반으로 생성한 문서입니다(LLM 문장화 미적용). 가설은 확인되기 전의 추정이며 원인을 단정하지 않습니다.", ""]
+    return {"status": "ok", "reason": None, "markdown": "\n".join(L), "allowed": _base_allowed(month, nums)}
+
+
+def _base_allowed(month: str, nums: set) -> set:
+    return {*nums, month}  # 월은 날짜 문자열로만 허용한다(연·월 숫자를 따로 열면 아무 11이나 통과)
+
+
+def build_monthly_report(conn, month: str) -> str:
+    return build(conn, month)["markdown"]
