@@ -4,7 +4,7 @@
 - 문장 수치는 calc/review_queue 반환값에서만 온다. 문장을 만든 뒤 allowed(근거 수치 집합)를 calc 결과에서 따로 모아
   number_guard 로 대조한다: 문장 쪽 숫자와 계산 결과가 어긋나면 build() 가 guard 실패를 돌려준다.
 - 자료 없는 월·범위는 0 이 아니라 '자료 없음'으로 쓴다.
-- 제안: 운영비 증감률은 calc 가 주지 않아 report.py 처럼 calc._change 를 쓴다(calc 가 mom.opex_change 를 주면 삭제).
+- 운영비 증감률·목표 정시율·충족 여부는 calc 반환값(mom.opex_change, on_time.target_rate·meets_target)이다.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from app import calc, number_guard, report, review_queue
 from app.delay import CAUSE_LABEL_KO
 
 NO_DATA = report.NO_DATA
-CENTERS, NAMES, TARGET = report.CENTERS, report.CENTER_NAMES, report.TARGET
+CENTERS, NAMES = report.CENTERS, report.CENTER_NAMES
 SEE_UI = "아래 '센터 지연 상세'에서 주문 단위로 확인"  # report.py 문구는 화면 기준이라 문서용으로 바꿔 쓴다
 SEE_DOC = "아래 '영남권 C 센터 지연 분류'와 주문 단위 자료에서 확인"
 DISCLAIMER = "가상 데이터입니다. 모든 거래·고객·센터·비용·실적은 가상이며 실제 회사 데이터와 무관합니다."
@@ -81,10 +81,9 @@ def build(conn, month: str) -> dict:
         md = f"# 월간 운영 보고서 {month}\n\n> {DISCLAIMER}\n\n{label}: {s['reason']}\n"
         return {"status": s["status"], "reason": s["reason"], "markdown": md, "allowed": _base_allowed(month, {})}
     d = s["data"]
-    prev = calc.get_month_summary(conn, calc._prev_month(month))
-    pd_ = prev["data"] if prev["status"] == "ok" else None
-    opex_ch = calc._change(d["opex"], pd_["opex"]) if pd_ else None
     mom = d["mom"]
+    opex_ch = mom["opex_change"]
+    target = d["on_time"]["target_rate"]
     nums: set = set()
     _flatten(s["data"], nums)
     if opex_ch is not None:
@@ -112,13 +111,13 @@ def build(conn, month: str) -> dict:
             items = rep["data"][key]
             sec += [f"- {i['text']} (근거: {i['evidence'].replace(SEE_UI, SEE_DOC)})" for i in items] or [f"- {NO_DATA}: 이 범위에서 해당 항목이 없습니다."]
             sec.append("")
-        nums.update((_pct(TARGET), 0))
+        nums.update((_pct(target), 0))
     else:
         sec = [f"{NO_DATA}: {rep['reason']}"]
     L += _section("관측 · 가설 · 확인할 자료", sec)
 
     # 3. 센터 정시율
-    rows, any_c = ["| 센터 | 정시 / 대상 | 정시율 | 목표 97.0% |", "|---|---|---|---|"], False
+    rows, any_c = [f"| 센터 | 정시 / 대상 | 정시율 | 목표 {_p(target)} |", "|---|---|---|---|"], False
     for c in CENTERS:
         r = calc.get_month_summary(conn, month, c)
         o = r["data"]["on_time"] if r["status"] == "ok" else None
@@ -127,7 +126,7 @@ def build(conn, month: str) -> dict:
             continue
         any_c = True
         _flatten(o, nums)
-        rows.append(f"| {NAMES[c]} | {o['on_time']:,} / {o['total']:,} | {_p(o['rate'])} | {'충족' if o['rate'] >= TARGET else '미달'} |")
+        rows.append(f"| {NAMES[c]} | {o['on_time']:,} / {o['total']:,} | {_p(o['rate'])} | {'충족' if o['meets_target'] else '미달'} |")
     L += _section("센터별 정시 출고율", rows if any_c else [f"{NO_DATA}: {month} 은 센터별 자료가 없습니다."])
 
     # 4. C센터 지연 원인 분류

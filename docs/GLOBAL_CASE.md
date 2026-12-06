@@ -45,7 +45,7 @@
 ## 함수 (`app/global_ship.py`, 반환은 calc 의 envelope)
 
 `get_shipment(conn, id)` · `delay_status(conn, id)` · `compare_alternatives(conn, id)` · `fx_split(conn, id, scenario_rate, amount_kind="revenue"|"cost")`.
-환율 계산은 `calc.fx_effect` 를 재사용한다. 환율 누락·0 이하는 `invalid`.
+환율 계산은 `calc.fx_effect` 를 재사용한다. 환율 누락·0 이하는 `invalid`. 화면은 `calc.shipment_fx`·`shipment_alternatives`·`quote_estimate` 창구(CONTRACT 4.9)의 값만 보여 준다: 확정 환율은 반올림 없이 `fx_snapshot` 값 그대로이고, 사용자가 직접 넣은 기준 환율은 '가정'으로 따로 표시한다.
 
 ## 알려진 한계
 

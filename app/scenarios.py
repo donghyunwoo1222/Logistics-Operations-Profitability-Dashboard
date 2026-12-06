@@ -39,10 +39,12 @@ def compare_scenarios(conn: sqlite3.Connection, month: str, center: str, scenari
         if not _int(cost) or cost < 0:
             return invalid(f"안 {s['name']}: 월 비용은 0 이상의 정수 원이어야 한다")
         proj = b["on_time"] + extra
-        results.append({"name": s["name"], "projected_on_time": proj, "projected_rate": proj / b["total"],
+        results.append({"name": s["name"], "extra_on_time": extra, "projected_on_time": proj, "projected_rate": proj / b["total"],
                         "meets_target": proj >= b["target_on_time"], "shortfall": max(0, b["target_on_time"] - proj),
                         "monthly_cost_krw": cost, "cost_per_order_krw": round(cost / extra)})
     return ok({"target_rate": b["target_rate"], "results": results,
+               "baseline": {"on_time": b["on_time"], "rate": b["on_time_rate"], "meets_target": b["meets_target"],
+                            "shortfall": b["gap_to_target"]},
                "assumptions": {"volume_fixed": b["total"], "base_on_time": b["on_time"], "target_on_time": b["target_on_time"],
                                "inputs_are_examples": True, "independent": True,
                                "note": "물량은 기준월 건수로 고정. 개선 건수·비용은 예시 입력값이며 효과는 가정에 기반한 시뮬레이션이다. "

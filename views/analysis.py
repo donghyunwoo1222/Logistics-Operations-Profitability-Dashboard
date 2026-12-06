@@ -28,7 +28,7 @@ with t_center:
         r = calc.get_month_summary(conn, sc.month, c, sc.customer)
         o = r["data"]["on_time"] if r["status"] == "ok" else None
         if o and o["total"]:
-            miss = o["rate"] < U.TARGET  # 반올림 전 값으로 판정
+            miss = not o["meets_target"]  # calc 의 반올림 전 판정
             crow.append({"센터": U.CENTER_NAMES[c], "정시/전체": f"{o['on_time']:,}/{o['total']:,}",
                          "정시 출고율": U.pct(o["rate"]), "판정": "▼ 미달" if miss else "✔ 충족"})
         else:
@@ -37,7 +37,7 @@ with t_center:
         lambda v: "color:#b42318;font-weight:700" if "미달" in str(v) else
         ("color:#0f766e;font-weight:700" if "충족" in str(v) else ""), subset=["판정"]),
         hide_index=True, width="stretch")
-    st.caption("목표 97.0% 이상이면 충족. 판정은 반올림 전 값 기준. 상세 보기를 누르면 '센터 지연·개선안' 페이지가 같은 센터로 열립니다.")
+    st.caption(f"목표 {U.pct(d['on_time']['target_rate'])} 이상이면 충족. 판정은 반올림 전 값 기준. 상세 보기를 누르면 '센터 지연·개선안' 페이지가 같은 센터로 열립니다.")
     for col, c in zip(st.columns(len(U.CENTERS)), U.CENTERS):
         col.button(f"{U.CENTER_NAMES[c]} 상세 보기", key=f"drill_c_{c}", on_click=U.drill, args=("center", c, True), width="stretch")
 

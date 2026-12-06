@@ -11,6 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from app import calc, report
+from app import ui_common
 from app.delay import CAUSE_LABEL_KO
 from app.severity import process_center_delays
 
@@ -75,12 +76,13 @@ def render_center_cards(conn, month: str, center: str) -> bool:
         st.info(f"{NO_DATA}: {r['reason']}")
         return False
     d = r["data"]
-    miss = d["on_time_rate"] < d["target_rate"]
+    miss = not d["meets_target"]
+    tg = ui_common.tgt(d["target_rate"])
     st.markdown('<div class="kpis">' + "".join([
         kpi(f"{name} 정시 출고율", pct(d["on_time_rate"]), f"정시 {d['on_time']:,}/{d['total']:,}",
             miss, "▼ 목표 미달" if miss else "✔ 목표 충족"),
         kpi("지연 출고", f"{d['delay_count']:,}건", f"전체 {d['total']:,}건 중"),
-        kpi("목표 97%까지 필요한 정시", f"{d['gap_to_target']:,}건",
+        kpi(f"목표 {tg}까지 필요한 정시", f"{d['gap_to_target']:,}건",
             f"목표 정시 {d['target_on_time']:,}건 − 현재 {d['on_time']:,}건"),
     ]) + "</div>", unsafe_allow_html=True)
     return True
@@ -187,22 +189,24 @@ def render_scenarios(conn, month: str, center: str) -> None:
     if res["status"] != "ok":  # 예시 값마저 거절되면(자료가 바뀐 경우) 결과를 그리지 않는다
         st.info(f"{NO_DATA}: 이 센터는 예시 값으로 개선안을 계산할 수 없습니다. 입력을 바꿔 보세요.")
         return
-    out = res["data"]["results"]
+    out, base_ = res["data"]["results"], res["data"]["baseline"]
+    tg = ui_common.tgt(res["data"]["target_rate"])
+    goal = f"목표 {tg} 달성"
 
-    rows = [{"안": "기준", "추가 정시(건)": "0", "예상 정시율": pct(b["on_time_rate"]), "월 추가비용(백만원)": "0",
-             "건당 비용(원)": "—", "목표 97% 달성": "▼ 미달", "부족 건수": f"{b['gap_to_target']:,}"}]
+    rows = [{"안": "기준", "추가 정시(건)": "0", "예상 정시율": pct(base_["rate"]), "월 추가비용(백만원)": "0",
+             "건당 비용(원)": "—", goal: "✔ 달성" if base_["meets_target"] else "▼ 미달", "부족 건수": f"{base_['shortfall']:,}"}]
     for o in out:
-        rows.append({"안": f"안 {o['name']}", "추가 정시(건)": f"{o['projected_on_time'] - b['on_time']:,}",
+        rows.append({"안": f"안 {o['name']}", "추가 정시(건)": f"{o['extra_on_time']:,}",
                      "예상 정시율": pct(o["projected_rate"]), "월 추가비용(백만원)": mil(o["monthly_cost_krw"]),
                      "건당 비용(원)": f"{o['cost_per_order_krw']:,}",
-                     "목표 97% 달성": "✔ 달성" if o["meets_target"] else "▼ 미달", "부족 건수": f"{o['shortfall']:,}"})
+                     goal: "✔ 달성" if o["meets_target"] else "▼ 미달", "부족 건수": f"{o['shortfall']:,}"})
     st.table(pd.DataFrame(rows).set_index("안"))
 
     chart = pd.DataFrame({"안": [r["안"] for r in rows],
-                          "목표까지 부족 건수": [b["gap_to_target"]] + [o["shortfall"] for o in out],
+                          "목표까지 부족 건수": [base_["shortfall"]] + [o["shortfall"] for o in out],
                           "월 추가비용(백만원)": [0.0] + [o["monthly_cost_krw"] / 1e6 for o in out]})
     c1, c2 = st.columns(2)
-    c1.altair_chart(_bar(chart, "목표까지 부족 건수", "목표 97%까지 부족한 건수 (적을수록 좋음)"), width="stretch")
+    c1.altair_chart(_bar(chart, "목표까지 부족 건수", f"목표 {tg}까지 부족한 건수 (적을수록 좋음)"), width="stretch")
     c2.altair_chart(_bar(chart, "월 추가비용(백만원)", "월 추가비용 (백만원)"), width="stretch")
     st.caption("막대 값은 위 표와 같은 숫자입니다. 막대 길이는 0에서 시작합니다.")
     st.markdown("**다음 단계 제안** 비슷한 물량의 교대조 하나에서 안을 시험해 정시율·추가 근무시간·주문당 비용을 실제로 비교해 보는 것을 제안합니다. "

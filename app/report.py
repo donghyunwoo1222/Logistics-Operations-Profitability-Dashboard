@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from app import calc
 
-TARGET = 0.97  # 정시 출고율 미달 기준
 CENTER_NAMES = {"A": "수도권 A", "B": "중부권 B", "C": "영남권 C"}
 CENTERS = ("A", "B", "C")
 NO_DATA = "자료 없음"
@@ -35,14 +34,12 @@ def build_report(conn, month: str, center: str | None = None, customer: str | No
     d = res["data"]
     scope = (f"{month} · 센터 {CENTER_NAMES.get(center, '전체')} · "
              f"고객 {customer or '전체'} · 금액 단위 백만원")
-    prev = calc.get_month_summary(conn, calc._prev_month(month), center, customer)
-    pd_ = prev["data"] if prev["status"] == "ok" else None
     mom = d["mom"]
     obs, hyp, chk = [], [], []
 
     # 관측: 매출·운영비·이익
     rev_ch = mom["revenue_change"]
-    opex_ch = calc._change(d["opex"], pd_["opex"]) if pd_ else None
+    opex_ch = mom["opex_change"]
     if rev_ch is not None:
         obs.append({"text": f"매출은 {_m(d['revenue'])}으로 전월 대비 {_sp(rev_ch)}입니다.",
                     "evidence": f"매출 {_m(d['revenue'])}, 전월 대비 {_sp(rev_ch)}"})
@@ -65,21 +62,22 @@ def build_report(conn, month: str, center: str | None = None, customer: str | No
                             "어느 비용 항목이 늘었는지는 이 화면만으로 알 수 없어 추가 확인 필요.",
                     "evidence": f"운영비 {_sp(opex_ch)} vs 매출 {_sp(rev_ch)}, 이익 {_sp(pch)}"})
 
-    # 관측: 정시 출고율(미달 기준 97.0%). 센터 필터가 없으면 센터별로도 본다.
+    # 관측: 정시 출고율(목표는 calc 가 준 target_rate). 센터 필터가 없으면 센터별로도 본다.
     ot = d["on_time"]
+    tg = _p(ot["target_rate"])
     if ot["rate"] is not None:
-        state = "목표(97.0%) 미달" if ot["rate"] < TARGET else "목표(97.0%) 충족"
+        state = f"목표({tg}) " + ("충족" if ot["meets_target"] else "미달")
         obs.append({"text": f"정시 출고율은 {_p(ot['rate'])}로 {state}입니다.",
-                    "evidence": f"정시 {ot['on_time']:,}/{ot['total']:,} = {_p(ot['rate'])}, 기준 97.0%"})
+                    "evidence": f"정시 {ot['on_time']:,}/{ot['total']:,} = {_p(ot['rate'])}, 기준 {tg}"})
     for c in ((center,) if center else CENTERS):
         r = calc.get_month_summary(conn, month, c, customer)
         o = r["data"]["on_time"] if r["status"] == "ok" else None
-        if not (o and o["total"] and o["rate"] < TARGET):  # 반올림 전 값으로 판정
+        if not (o and o["total"] and not o["meets_target"]):  # calc 의 반올림 전 판정
             continue
         n = CENTER_NAMES[c]
         if center is None:  # 센터 필터가 있으면 위 전체 문장과 같은 값이라 중복 생략
             obs.append({"text": f"{n} 센터 정시 출고율이 {_p(o['rate'])}로 목표 미달입니다.",
-                        "evidence": f"{n} 정시 {o['on_time']:,}/{o['total']:,} = {_p(o['rate'])} < 97.0%"})
+                        "evidence": f"{n} 정시 {o['on_time']:,}/{o['total']:,} = {_p(o['rate'])} < {tg}"})
         hyp.append({"text": f"{n} 센터의 미달은 마감시간·공정(피킹·포장·출고) 운영 기록과 관련 있을 가능성이 있습니다. "
                             "어느 공정인지는 추가 확인 필요.",
                     "evidence": f"{n} {_p(o['rate'])}"})

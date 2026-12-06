@@ -13,8 +13,7 @@ from datetime import datetime
 
 from app.calc import invalid, month_error, no_data, ok
 
-TARGET_RATE_PCT = 97  # 목표 정시 출고율 %, 정수로 두어 부동소수 올림 오차를 피한다
-TARGET_RATE = TARGET_RATE_PCT / 100
+TARGET_RATE_PCT = 97  # 목표 정시 출고율 %: 이 상수 하나가 목표의 단일 기준. 정수로 두어 부동소수 올림 오차를 피한다
 CAUSES = ("picking_wait", "packing_wait", "dispatch_delay", "unknown")
 CAUSE_LABEL_KO = {"picking_wait": "피킹 대기", "packing_wait": "포장 대기",
                   "dispatch_delay": "배차 지연", "unknown": "원인 미확인"}
@@ -34,8 +33,16 @@ def delay_minutes(cutoff_ts: str, actual_ship_ts: str) -> int:
     return max(0, -int(-secs // 60))
 
 
+def target_rate() -> float:
+    return TARGET_RATE_PCT / 100
+
+
 def target_on_time(total: int) -> int:
-    return -(-total * TARGET_RATE_PCT // 100)  # ceil(total * 0.97), 정수 올림나눗셈
+    return -(-total * TARGET_RATE_PCT // 100)  # ceil(total * 목표율), 정수 올림나눗셈
+
+
+def meets_target(on_time: int, total: int) -> bool:
+    return on_time * 100 >= TARGET_RATE_PCT * total  # 반올림 전 정수 비교
 
 
 def _cause(process: str, cause_status: str) -> str:
@@ -95,5 +102,5 @@ def get_center_delay(conn: sqlite3.Connection, month: str, center: str) -> dict:
         counts[_cause(r["process"], r["cause_status"])] += 1
     tgt = target_on_time(total)
     return ok({"total": total, "on_time": on_time, "delay_count": len(late), "on_time_rate": on_time / total,
-               "target_rate": TARGET_RATE, "target_on_time": tgt, "gap_to_target": max(0, tgt - on_time),
+               "target_rate": target_rate(), "target_on_time": tgt, "meets_target": meets_target(on_time, total), "gap_to_target": max(0, tgt - on_time),
                "causes": [{"cause": c, "count": counts[c]} for c in CAUSES]})
