@@ -3,6 +3,9 @@
 원칙
 - 불량 행은 전체를 멈추지 않고 격리(quarantine)한다. 격리 행은 파일명·행 번호(헤더=1행)·규칙·사유로 보고한다.
 - 검증은 전부 쓰기 전에 끝낸다. DB 에 이미 있는 키와 값이 다른 행은 덮어쓰지 않고 격리한다(conflict_existing).
+- 주문과 월 실적은 (월·센터·고객) 묶음으로 함께 반영한다: 월 실적 행이 없거나 검증에서 떨어지면 그 묶음의 신규 주문도 보류(bundle_held)해
+  KPI(월 실적)와 지연 상세(주문)가 서로 다른 건수를 말하지 않게 한다.
+- 키 중복 검사는 월이 아니라 DB 전체 기준이다(다른 달에 이미 있는 order_id·청구 키는 conflict_existing 로 격리).
 - 같은 파일을 다시 실행하면 모든 행이 unchanged 가 되어 DB 가 그대로다(멱등).
 - 한 행은 처음 걸린 규칙 하나로만 격리한다(규칙별 건수 합 = 격리 행 수).
 - 경계: 이 단계는 '파일이 깨졌는가'를 본다. '청구서가 계약과 다른가'(단가 누락·계약 단위 불일치·중복 청구)는
@@ -32,7 +35,8 @@ RULES = {
     "range_violation": "범위 위반(0 ≤ 정시 ≤ 대상 등)", "flag_inconsistent": "지연 표시와 시각이 모순",
     "unit_invalid": "단위 코드 오류", "currency_mismatch": "통화 불일치(KRW 아님)",
     "duplicate_in_file": "파일 안 중복 키", "conflict_existing": "DB 의 기존 행과 값이 다름(덮어쓰지 않음)",
-    "orders_mismatch": "월 실적 행이 주문 집계와 다름"}
+    "orders_mismatch": "월 실적 행이 주문 집계와 다름",
+    "bundle_held": "월 실적 행이 없거나 격리돼 같은 월·센터·고객 묶음의 주문을 함께 보류"}
 _INT = re.compile(r"-?\d+")
 _TS = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d")
 _DATE = re.compile(r"\d{4}-\d\d-\d\d")
@@ -156,9 +160,19 @@ def _screen(rows, check, keyof, existing, name, month, ref, bad):
     return new, unchanged
 
 
+def _existing(conn, sql, ids, key):
+    """파일에 나온 id 만 DB 전체에서 조회한다(SQLite 변수 개수 한도를 피해 500개씩)."""
+    ids, out = sorted(set(ids)), {}
+    for i in range(0, len(ids), 500):
+        part = ids[i:i + 500]
+        out.update({key(r): tuple(r) for r in conn.execute(sql % ",".join("?" * len(part)), part)})
+    return out
+
+
 def run_batch(conn, month, orders=None, ops=None, billing=None, actor="batch"):
     """CSV 경로 3개(생략 가능)를 검증·반영하고 결과 dict 를 돌려준다. 헤더 오류 등은 ValueError."""
     t0 = time.perf_counter()
+    ok_keys = set()
     ref = {"customers": {r[0]: r[1] for r in conn.execute("SELECT customer_id, center_id FROM customer")},
            "actuals": {r[0]: r[1] for r in conn.execute("SELECT actual_id, service_date FROM service_actual")}}
     bad, files, plan = [], {}, {}
@@ -168,7 +182,9 @@ def run_batch(conn, month, orders=None, ops=None, billing=None, actor="batch"):
         f"SELECT {','.join(ORDER_COLS)} FROM orders WHERE substr(planned_ship_date,1,7)=?", (month,))}
     new_o = []
     if "orders" in data:
-        new_o, un = _screen(data["orders"], _order, lambda t: t[0], ex_orders, "orders.csv", month, ref, bad)
+        ex_all = _existing(conn, f"SELECT {','.join(ORDER_COLS)} FROM orders WHERE order_id IN (%s)",
+                           [r["order_id"] for _, r in data["orders"]], lambda r: r[0])
+        new_o, un = _screen(data["orders"], _order, lambda t: t[0], ex_all, "orders.csv", month, ref, bad)
         files["orders"] = {"rows": len(data["orders"]), "inserted": len(new_o), "unchanged": un}
         plan["orders"] = [t for _, t in new_o]
     if "ops" in data:  # 월 실적은 주문(DB + 이번 파일 신규 행)에서 다시 센 값과 같을 때만 반영한다
@@ -190,13 +206,26 @@ def run_batch(conn, month, orders=None, ops=None, billing=None, actor="batch"):
             else:
                 good.append(t)
         plan["ops"] = [t for t in good if ex_ops.get((t[1], t[2])) != t]
+        ok_keys = {(t[1], t[2]) for t in good}
         files["ops"] = {"rows": len(data["ops"]), "inserted": sum((t[1], t[2]) not in ex_ops for t in plan["ops"]),
                         "updated": sum((t[1], t[2]) in ex_ops for t in plan["ops"]),
                         "unchanged": len(good) - len(plan["ops"])}
+    if new_o:  # 월 실적 행이 통과한 묶음의 주문만 반영한다(ops 파일이 없으면 통과한 묶음이 없다)
+        ok_keys = ok_keys if "ops" in data else set()
+        keep = []
+        for no, t in new_o:
+            if (t[1], t[2]) in ok_keys:
+                keep.append((no, t))
+            else:
+                bad.append({"file": "orders.csv", "row": no, "rule": "bundle_held",
+                            "raw": json.dumps({c: "" if v is None else str(v) for c, v in zip(ORDER_COLS, t)}, ensure_ascii=False),
+                            "detail": f"월 실적 행이 없거나 격리됨: {month}/{t[1]}/{t[2]} 묶음의 주문은 월 실적과 함께 반영한다"})
+        new_o = keep
+        files["orders"]["inserted"] = len(new_o)
+        plan["orders"] = [t for _, t in new_o]
     if "billing" in data:
-        ex_b = {(r[0], r[1]): tuple(r) for r in conn.execute(
-            f"SELECT {','.join('b.' + c for c in BILLING_COLS[:-1])} FROM billing_line b "
-            "JOIN service_actual a USING(actual_id) WHERE substr(a.service_date,1,7)=?", (month,))}
+        ex_b = _existing(conn, f"SELECT {','.join(BILLING_COLS[:-1])} FROM billing_line WHERE invoice_id IN (%s)",
+                         [r["invoice_id"] for _, r in data["billing"]], lambda r: (r[0], r[1]))
         new_b, un = _screen(data["billing"], _billing, lambda t: (t[0], t[1]), ex_b, "billing.csv", month, ref, bad)
         files["billing"] = {"rows": len(data["billing"]), "inserted": len(new_b), "unchanged": un}
         plan["billing"] = [t for _, t in new_b]

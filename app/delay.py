@@ -11,7 +11,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime
 
-from app.calc import invalid, no_data, ok
+from app.calc import invalid, month_error, no_data, ok
 
 TARGET_RATE_PCT = 97  # 목표 정시 출고율 %, 정수로 두어 부동소수 올림 오차를 피한다
 TARGET_RATE = TARGET_RATE_PCT / 100
@@ -55,8 +55,8 @@ def classify_delay(order: dict) -> dict:
 
 
 def _check(month, center):
-    if not isinstance(month, str) or len(month) != 7 or month[4] != "-" or not (month[:4] + month[5:]).isdigit():
-        return invalid("month 는 YYYY-MM 형식이어야 한다")
+    if err := month_error(month):
+        return invalid(err)
     if not isinstance(center, str) or not center:
         return invalid("center 코드가 필요하다")
     return None

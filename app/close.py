@@ -81,15 +81,21 @@ def _print(res, summary, queue, ledger):
         p(f"  전체 {s['total']}건 중 일치 {s['matched']} · 검토 큐 {s['queued']}건 (대기 {s['pending']}, 승인 {s['approved']},"
           f" 보류 {s['on_hold']}, 반려 {s['rejected']})")
         dt = queue["data"]["detection"]
-        p(f"  심어둔 오류 탐지 {dt['detected']}/{dt['planted']} (같은 종류 사유의 오탐 {len(dt['false_positives'])}건)."
-          f" 큐 {s['queued']} - 심은 오류 {dt['detected']} = {s['queued'] - dt['detected']}건은 계약 단가 대비 차액 불일치")
+        if dt["answer_key_applies"]:  # 정답표는 11월 가상 데이터용. 다른 데이터에는 탐지율을 내지 않는다
+            p(f"  심어둔 오류 탐지 {dt['detected']}/{dt['planted']} (같은 종류 사유의 오탐 {len(dt['false_positives'])}건)")
+        else:
+            p("  심어둔 오류 정답표는 이 데이터에 해당하지 않아 탐지율을 내지 않는다")
+        items = queue["data"]["items"]  # 차액 불일치는 판정(verdict)에서 직접 센다(큐 − 심은 오류 같은 뺄셈으로 추정하지 않는다)
+        mism = sum(i["verdict"] == "mismatch" for i in items)
+        p(f"  검토 큐 {s['queued']}건 = 계약 단가 대비 차액 불일치 {mism}건 + 보류 {sum(i['verdict'] == 'held' for i in items)}건")
     else:
         p(f"  대조 불가: {queue['reason']}")
     t = res["timing_ms"]
-    p(f"[5] 처리 시간: 검증 {t['validate']:.0f} ms + 반영 {t['apply']:.0f} ms + 집계 {t['aggregate']:.0f} ms = 총 {t['total']:.0f} ms")
+    p(f"[5] 처리 시간: 검증 {t['validate']:.0f} ms + 반영 {t['apply']:.0f} ms + 집계 {t['aggregate']:.0f} ms + 정산 큐 {t['queue']:.0f} ms = 총 {t['total']:.0f} ms")
 
 
-def main(argv=None):
+def main(argv=None, timing=None):
+    """timing 이 dict 면 단계별 ms(validate·apply·aggregate·queue·total)를 채워 준다(effect.py 가 겹치는 단계를 빼려고 쓴다)."""
     ap = argparse.ArgumentParser(prog="python -m app.close", description="월마감 배치")
     ap.add_argument("--month", required=True, help="YYYY-MM")
     ap.add_argument("--db", default="data/logistics.db")
@@ -115,9 +121,14 @@ def main(argv=None):
         print(f"오류: {e}", file=sys.stderr)
         return 2
     t1 = time.perf_counter()
-    summary, ledger, queue = calc.get_month_summary(conn, a.month), alloc.allocate_month(conn, a.month), review_queue.build_queue(conn, a.month)
+    summary, ledger = calc.get_month_summary(conn, a.month), alloc.allocate_month(conn, a.month)
     t2 = time.perf_counter()
-    res["timing_ms"].update(aggregate=round((t2 - t1) * 1000, 1), total=round((t2 - t0) * 1000, 1))
+    queue = review_queue.build_queue(conn, a.month)
+    t3 = time.perf_counter()
+    res["timing_ms"].update(aggregate=round((t2 - t1) * 1000, 1), queue=round((t3 - t2) * 1000, 1),
+                            total=round((t3 - t0) * 1000, 1))
+    if timing is not None:
+        timing.update(res["timing_ms"])
     _write_reports(Path(a.out_dir), res)
     _print(res, summary, queue, ledger)
     print(f"리포트: {Path(a.out_dir) / ('quality_' + a.month + '.md')}, {Path(a.out_dir) / ('quarantine_' + a.month + '.csv')}")

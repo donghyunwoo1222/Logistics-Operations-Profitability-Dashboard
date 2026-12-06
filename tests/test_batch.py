@@ -1,5 +1,6 @@
 """이슈 #15: 월마감 배치 — 정상 인입, 멱등, 불량 행 격리, 기존 데이터 보호, CLI."""
 import csv
+import json
 
 import pytest
 
@@ -95,7 +96,8 @@ def test_broken_csv_is_quarantined_with_row_numbers_and_not_loaded(conn, csvs, t
          "ops": _edit(csvs / "ops.csv", tmp_path / "p.csv", bad_ops),
          "billing": _edit(csvs / "billing.csv", tmp_path / "b.csv", bad_billing)}
     res = batch.run_batch(conn, MONTH, **p)
-    got = {(b["file"], b["row"]): b["rule"] for b in res["quarantine"]}
+    held = [b for b in res["quarantine"] if b["rule"] == "bundle_held"]
+    got = {(b["file"], b["row"]): b["rule"] for b in res["quarantine"] if b["rule"] != "bundle_held"}
     assert got == {("orders.csv", 2): "missing_required", ("orders.csv", 4): "duplicate_in_file",
                    ("orders.csv", 6): "invalid_format", ("orders.csv", 7): "out_of_month",
                    ("orders.csv", 8): "invalid_code", ("ops.csv", 2): "range_violation",
@@ -103,7 +105,12 @@ def test_broken_csv_is_quarantined_with_row_numbers_and_not_loaded(conn, csvs, t
                    ("billing.csv", 4): "missing_required", ("billing.csv", 6): "duplicate_in_file"}
     for f in res["files"].values():  # 파일마다 행 수 = 신규 + 변화없음 + 격리
         assert f["rows"] == f["inserted"] + f["unchanged"] + f.get("updated", 0) + f["quarantined"]
-    assert conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0] == 27000 - 5
+    # 월 실적 행(ops 2행)이 격리된 (센터·고객) 묶음의 나머지 신규 주문은 월 실적과 함께 보류된다(R1): KPI 와 주문이 갈라지지 않는다
+    with open(csvs / "ops.csv", newline="", encoding="utf-8") as f:
+        first = next(csv.DictReader(f))
+    assert held and {json.loads(b["raw"])["customer_id"] for b in held if b["raw"]} <= {first["customer_id"]}
+    assert conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0] == 27000 - 5 - len(held)
+    assert conn.execute("SELECT COUNT(*) FROM orders WHERE customer_id=?", (first["customer_id"],)).fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM billing_line").fetchone()[0] == 14 - 4
     assert conn.execute("SELECT COUNT(*) FROM billing_line WHERE unit='개' OR billed_qty IS NULL").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM monthly_ops WHERE ontime_cnt=99999").fetchone()[0] == 0
@@ -133,8 +140,11 @@ def test_ops_row_must_match_orders(conn, csvs, tmp_path):
     p = _paths(csvs)
     p["ops"] = _edit(csvs / "ops.csv", tmp_path / "p.csv", change)
     res = batch.run_batch(conn, MONTH, **p)
-    assert [(b["file"], b["row"], b["rule"]) for b in res["quarantine"]] == [("ops.csv", 2, "orders_mismatch")]
+    assert [(b["file"], b["row"], b["rule"]) for b in res["quarantine"] if b["file"] == "ops.csv"] == [("ops.csv", 2, "orders_mismatch")]
     assert conn.execute("SELECT COUNT(*) FROM monthly_ops").fetchone()[0] == 3
+    # 그 묶음의 주문은 함께 보류돼 KPI(월 실적)와 주문 건수가 일치한다
+    assert {b["rule"] for b in res["quarantine"] if b["file"] == "orders.csv"} == {"bundle_held"}
+    assert conn.execute("SELECT SUM(target_cnt) FROM monthly_ops").fetchone()[0] ==         conn.execute("SELECT COUNT(*) FROM orders WHERE cancelled=0").fetchone()[0]
 
 
 def test_bad_header_stops_before_any_write(conn, csvs, tmp_path):

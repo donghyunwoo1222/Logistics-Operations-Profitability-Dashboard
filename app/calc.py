@@ -7,11 +7,26 @@ conn 은 sqlite3.Connection. 테이블명은 이 모듈 안에서만 안다.
 """
 from __future__ import annotations
 
+import math
+import re
 import sqlite3
 
 from app import alloc
 
 RATE_MIN, RATE_MAX = 0, 20  # 절감률 허용 범위(%), AC-004
+
+
+_MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+
+
+def month_error(month) -> str | None:
+    """월 형식 검증의 단일 기준(YYYY-MM, 월 01~12). 정상이면 None, 아니면 사유. 모든 계산 함수가 이것을 쓴다."""
+    return None if isinstance(month, str) and _MONTH.fullmatch(month) else "month 는 YYYY-MM 형식(월 01~12)이어야 한다"
+
+
+def _num(v) -> bool:
+    """bool 이 아닌 유한한 int·float."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 def ok(data: dict) -> dict:
@@ -38,8 +53,8 @@ def get_month_summary(conn: sqlite3.Connection, month: str,
     필터 범위에 자료가 없으면 no_data (예: 10월 + 센터 C).
     값을 못 구하는 항목(분모 0 등)은 0 이 아니라 None 이다(화면이 '자료 없음'으로 표시).
     """
-    if not isinstance(month, str) or len(month) != 7 or month[4] != "-" or not (month[:4] + month[5:]).isdigit():
-        return invalid("month 는 YYYY-MM 형식이어야 한다")
+    if err := month_error(month):
+        return invalid(err)
     cur = _slice(conn, month, center, customer)
     if isinstance(cur, dict) and "status" in cur:
         return cur
@@ -71,6 +86,8 @@ def _slice(conn, month, center, customer):
     """필터 범위의 {revenue, opex, cost|None, customers}, no_data 사유(str), 또는 invalid envelope."""
     allx = {r["item"]: r["amount_krw"] for r in conn.execute(
         "SELECT item, amount_krw FROM monthly_ledger WHERE service_month=? AND scope='ALL'", (month,))}
+    if allx and not {"revenue", "opex"} <= allx.keys():  # 부분 원장: 없는 항목을 0 으로 추정하지 않고 사유를 돌려준다
+        return f"{month} 원장 항목 누락: " + ", ".join(k for k in ("revenue", "opex") if k not in allx)
     if allx:  # 6~10월: 회사 전체 합계만 있어 세부(센터·고객·비용 항목)는 자료 없음
         if center or customer:
             return f"{month} 은 회사 전체 합계만 있어 센터·고객별 자료 없음"
@@ -160,20 +177,24 @@ def simulate_savings(rates: dict, base: dict) -> dict:
     saving = sum(round(base[k] * rates[k] / 100) for k in ("labor", "transport", "other"))
     profit = base["operating_profit"] + saving
     return ok({"monthly_saving": saving, "annual_saving": saving * 12,
-               "profit_after": profit, "margin_after": profit / base["revenue"]})
+               "profit_after": profit, "margin_after": profit / base["revenue"] if base["revenue"] > 0 else None})  # 매출 0 이면 이익률 없음
 
 
 def fx_effect(eur: int, base: int, scenario: int) -> dict:
     """환율 효과. eur=EUR 금액, base/scenario=원/EUR. data: {base_krw, scenario_krw, effect_krw}."""
     for name, rate in (("base", base), ("scenario", scenario)):
-        if rate is None or rate <= 0:
-            return invalid(f"{name} 환율이 없거나 0 이하")
+        if rate is None or not _num(rate) or rate <= 0:
+            return invalid(f"{name} 환율이 없거나 숫자가 아니거나 0 이하")
+    if not _num(eur):
+        return invalid("EUR 금액은 유한한 숫자여야 한다")
     b, s = round(eur * base), round(eur * scenario)
     return ok({"base_krw": b, "scenario_krw": s, "effect_krw": s - b})
 
 
 def quote_price(cost_krw: int, margin_pct: int) -> dict:
     """견적 = 원가 ÷ (1 − 마진율), 원 단위 올림. margin_pct 는 정수 %, 0 이상 100 미만."""
-    if cost_krw is None or cost_krw <= 0 or margin_pct is None or not 0 <= margin_pct < 100:
+    if any(isinstance(v, bool) or not isinstance(v, int) for v in (cost_krw, margin_pct)):  # 원 단위 정수·정수 % 조건
+        return invalid("원가(원)와 목표 마진(%)은 정수여야 한다")
+    if cost_krw <= 0 or not 0 <= margin_pct < 100:
         return invalid("원가는 양수, 목표 마진은 0 이상 100 미만이어야 한다")
     return ok({"price_krw": -(-cost_krw * 100 // (100 - margin_pct))})  # 정수 올림나눗셈
