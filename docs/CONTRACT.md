@@ -33,7 +33,7 @@
 | 건수 | 정수 |
 | 비율 | 0~1 float (0.963 = 96.3%). `%` 변환·반올림은 표시 단계에서 소수 1자리 |
 | 증감 | (이번 − 이전) ÷ 이전. 음수 가능. 이전 달 자료가 없으면 `mom` 은 `{"available": false}` 만 담는다(`None`·0 아님) |
-| 월 | `"YYYY-MM"` 문자열 (가정: 2026-11 = 11월) |
+| 월 | `"YYYY-MM"` 문자열, 월 01~12 (가정: 2026-11 = 11월). 검증은 `calc.month_error` 하나이며 `2026-13` 은 모든 함수에서 `invalid` |
 | 센터·고객 | `"A"`~`"D"` 문자열 코드. 필터 없음은 `None` |
 | 환율 | 원/EUR 정수 |
 | 절감률 | 정수 % (0~20 허용) |
@@ -92,7 +92,7 @@ data = {"monthly_saving": 24_000_000, "annual_saving": 288_000_000,
         "profit_after": 78_000_000, "margin_after": 0.1618}
 ```
 
-절감률이 0~20 밖이거나 숫자가 아니면 `invalid`(자르지 않음). 모두 0이면 saving 0, profit_after = 원래 이익. base 는 변경하지 않는다. **`base` 인자는 이슈 #9 원문의 `simulate_savings(rates)` 에서 추가한 것이다**(DB 비의존 유지, 열린 질문 참조).
+절감률이 0~20 밖이거나 숫자가 아니면 `invalid`(자르지 않음). 매출이 0 이하이면 절감액·이익은 계산하고 `margin_after` 는 `None`(`get_month_summary` 의 `margin` 과 같은 규칙). 모두 0이면 saving 0, profit_after = 원래 이익. base 는 변경하지 않는다. **`base` 인자는 이슈 #9 원문의 `simulate_savings(rates)` 에서 추가한 것이다**(DB 비의존 유지, 열린 질문 참조).
 
 ### 4.5 `reconcile_settlement(conn, month) -> envelope`
 
@@ -104,17 +104,19 @@ data = {"matched": int,
 
 차액 부호는 청구액 − 계약 기준액. 매출 −100,000(과소 청구, `under_billed`), 매입 +100,000(초과 청구, `over_billed`). 단가 없는 행은 `held`. 같은 입력을 다시 대조해도 결과가 같다(멱등).
 
+보류 사유(`held.reason`)는 `no_contract_price` 외에 `unit_mismatch`, `duplicate_billing`, `no_billing`, `attribute_mismatch`(청구행의 방향·서비스가 연결된 서비스 실적과 다름)가 있다. 중복 청구의 '원본'은 **먼저 입력된(삽입 순서) 청구행**이고, 청구서 번호의 사전순은 쓰지 않는다. `data.detection` 은 `{answer_key_applies, planted, detected, rate, false_positives}` 이며, 심어둔 오류 정답표(seed 의 11월 가상 데이터)의 행이 모두 그 달 청구행에 있을 때만 `answer_key_applies=True` 이고 숫자가 채워진다. 아니면 `planted·detected·rate` 는 `None`, `false_positives` 는 `[]`(다른 달에 7/7 을 0/7 로 보이지 않게).
+
 ### 4.6 `fx_effect(eur, base, scenario) -> envelope`
 
 ```python
 data = {"base_krw": 3_000_000, "scenario_krw": 3_150_000, "effect_krw": 150_000}  # eur=2000, 1500 → 1575
 ```
 
-환율이 `None` 이거나 0 이하이면 `invalid`.
+환율이 `None`·숫자가 아님(문자열·bool·NaN·무한대)·0 이하이거나 EUR 금액이 유한한 숫자가 아니면 `invalid`(예외를 던지지 않는다). 환율은 float 도 허용한다(`fx_snapshot.rate_krw` 가 REAL).
 
 ### 4.7 `quote_price(cost_krw, margin_pct) -> envelope`
 
-`data = {"price_krw": 15_625_000}` (원가 12,500,000, 마진 20%). 마진 100% 이상·음수, 원가 0 이하는 `invalid`. 이슈 원문에 없지만 AC-006 견적을 위해 추가했다.
+`data = {"price_krw": 15_625_000}` (원가 12,500,000, 마진 20%). 원가·마진이 정수가 아니거나(float·bool·문자열: 원 단위 정수 계약), 마진 100% 이상·음수, 원가 0 이하는 `invalid`. 이슈 원문에 없지만 AC-006 견적을 위해 추가했다.
 
 ### 4.8 `classify_delay(order) -> envelope`, `severity(delay) -> envelope`
 

@@ -43,6 +43,20 @@ def _flatten(obj, out: set) -> None:
         out.update((obj, _pct(obj)))
 
 
+def _bound(d, opex_ch) -> set:
+    """핵심 4지표의 (항목명, 값, 단위). 문장에서 항목명 뒤에 나온 숫자는 같은 항목의 값·단위여야 통과한다(number_guard R7)."""
+    mom, out = d["mom"], set()
+    for c in d["customers"]:  # '고객 D 매출 70 − 운영비 85' 같은 고객별 값도 같은 항목명으로 쓰인다
+        out |= {("매출", _mm(c["revenue"]), ""), ("운영비", _mm(c["opex"]), "")}
+    for label, mm, pct in (("매출", d["revenue"], mom["revenue_change"]), ("운영비", d["opex"], opex_ch),
+                           ("영업이익", d["operating_profit"], mom["profit_change"]), ("이익률", None, d["margin"])):
+        if mm is not None:
+            out.add((label, _mm(mm), ""))
+        if pct is not None:
+            out.add((label, _pct(pct), "%"))
+    return out
+
+
 def _p(x) -> str:
     return NO_DATA if x is None else f"{x * 100:.1f}%"
 
@@ -75,6 +89,7 @@ def build(conn, month: str) -> dict:
     _flatten(s["data"], nums)
     if opex_ch is not None:
         nums.add(_pct(opex_ch))
+    nums |= _bound(d, opex_ch)
 
     L = [f"# 월간 운영 보고서 {month}", "", f"> {DISCLAIMER}", "",
          f"범위: 기간 {month} · 센터 전체 · 고객 전체 · 금액 단위 백만원. 수치는 calc 집계 결과이며 이 문서에서 다시 계산하지 않습니다."]
