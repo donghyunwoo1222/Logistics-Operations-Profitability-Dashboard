@@ -79,7 +79,7 @@ def _inputs() -> dict:
 def render_effect(conn=None) -> None:
     st.markdown(CSS, unsafe_allow_html=True)
     st.markdown(f'<div class="fx-note"><b>가상 데이터 기준 추정이며 실제 현업 효과가 아닙니다.</b> '
-                f'{A_TAG}는 사람이 정한 가정이고 {M_TAG}는 이 코드를 실제로 돌려 잰 값입니다. 둘을 섞어 계산하지 않고 따로 표시합니다.</div>',
+                f'{A_TAG}은 사람이 정한 가정이고 {M_TAG}은 이 코드를 실제로 돌려 잰 값입니다. 둘을 섞어 계산하지 않고 따로 표시합니다.</div>',
                 unsafe_allow_html=True)
     user = _inputs()
 
