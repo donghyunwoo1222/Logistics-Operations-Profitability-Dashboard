@@ -6,16 +6,16 @@ from __future__ import annotations
 
 import streamlit as st
 
-from app import monthly_report, number_guard
+from app import monthly_report, number_guard, ui_settlement
 
 MONTHS = [f"2026-{m:02d}" for m in range(6, 13)]
 DEFAULT_MONTH = "2026-11"
 
 
 def render_monthly(conn) -> None:
-    st.subheader("월간 운영 보고서")
     month = st.selectbox("보고 월", MONTHS, index=MONTHS.index(DEFAULT_MONTH), key="monthly_month")
-    rep = monthly_report.build(conn, month)
+    # 정산 대조 페이지에서 처리한 승인·보류가 보고서 건수에 반영되도록 같은 세션 복사본을 읽는다(계산은 monthly_report 가 한다)
+    rep = monthly_report.build(ui_settlement.work_conn(conn), month)
     guard = number_guard.check(rep["markdown"], rep["allowed"])
 
     # 상태는 색이 아니라 글자로도 말한다(통과/차단 + 개수)
@@ -24,7 +24,9 @@ def render_monthly(conn) -> None:
     elif rep["status"] == "invalid":
         st.error(f"입력 오류: {rep['reason']}")
     elif guard.ok:
-        st.success(f"숫자 가드 통과: 문장 속 숫자·기간 {guard.checked}개가 모두 계산 결과와 일치합니다.")
+        bound = getattr(guard, "bound_checked", None)  # 백엔드가 주면 값·단위까지 맞춘 개수를 함께 보여 준다
+        st.success(f"숫자 가드 통과: 문장 속 숫자·기간 {guard.checked}개가 모두 계산 결과에 있습니다"
+                   + (f" (매출·운영비·영업이익·이익률 뒤의 첫 숫자 {bound}개는 해당 항목의 값·단위와도 일치)." if bound else "."))
     else:
         st.error(f"숫자 가드 차단: 근거 없는 숫자 {len(guard.violations)}개. {guard.reason}")
 

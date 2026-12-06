@@ -9,14 +9,15 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from app import db, review_queue, settlement
+from app import db, review_queue, seed, settlement
 
 KEY = "stl_db"  # 데모용 DB 복사본(bytes)
 MONTHS = [f"2026-{m:02d}" for m in range(6, 12)]
 DIR_KO = {"sales": "매출", "purchase": "매입"}
 SVC_KO = {"outbound": "출고", "storage": "보관", "transport": "운송"}
 REASON_KO = {"no_contract_price": "계약 단가 없음", "unit_mismatch": "단위 불일치",
-             "duplicate_billing": "중복 청구", "no_billing": "청구 없음"}
+             "duplicate_billing": "중복 청구", "no_billing": "청구 없음",
+             "attribute_mismatch": "방향·서비스가 실적과 다름"}
 STATE_KO = {"pending": "대기", "approved": "승인", "on_hold": "보류", "rejected": "반려"}
 ACTION_KO = {"approve": "승인", "hold": "보류", "reject": "반려"}
 NO_DATA = "—"
@@ -55,7 +56,7 @@ def _tile(label, value, sub, cls) -> str:
     return f'<div class="kpi {cls}"><div class="l">{label}</div><div class="v">{value}</div><div class="s">{sub}</div></div>'
 
 
-def _work_conn(conn):
+def work_conn(conn):
     """세션의 데모 DB 를 새 연결로 되살린다. 처음에는 넘겨받은 연결의 복사본."""
     c = db.connect()
     if KEY not in st.session_state:  # 콜백은 다른 스레드에서 돌 수 있어 연결 대신 bytes 만 쓴다
@@ -75,7 +76,7 @@ def _submit(month: str) -> None:
     if not reason:
         s["stl_msg"] = ("error", "사유를 입력해야 처리할 수 있습니다. 처리하지 않았습니다.")
         return
-    c = _work_conn(None)
+    c = work_conn(None)
     r = review_queue.decide(c, month, line, action, s.get("stl_actor", ""), reason)
     if r["status"] == "ok":
         s[KEY] = c.serialize()
@@ -98,7 +99,7 @@ def render_settlement(conn=None) -> None:
     st.markdown('<div class="st-note"><b>이 화면의 처리는 데모용 로컬 메모리 DB에만 반영되며 확정 정산·마감 손익에는 영향을 주지 않습니다.</b> '
                 '가상 데이터입니다.</div>', unsafe_allow_html=True)
     month = st.selectbox("정산 월", MONTHS, index=len(MONTHS) - 1, key="stl_month")
-    c = _work_conn(conn)
+    c = work_conn(conn)
     rec = settlement.reconcile_settlement(c, month)
     if rec["status"] != "ok":
         st.info(f"{month}: {rec['reason']}. 가상 데이터는 2026-06~11만 있고, 청구 행은 2026-11에만 있습니다.")
@@ -112,59 +113,65 @@ def render_settlement(conn=None) -> None:
         _tile("▼▲ 불일치", f"{nm}건", "단가×수량과 청구액이 다름", "st-k-bad"),
         _tile("⏸ 보류", f"{nh}건", "금액을 추정하지 않고 사람 확인", "st-k-hold")]) + "</div>", unsafe_allow_html=True)
 
-    st.markdown("**검증 예제 (차액 ±100,000원)**")
-    ex = {m["line_id"]: m for m in d["mismatches"]}
-    col_s, col_p = st.columns(2)
-    for col, lid, name in ((col_s, "INV-S-202611#1", "매출"), (col_p, "INV-P-202611#1", "매입")):
-        m = ex.get(lid)
-        if m is None:
-            col.info(f"{name} 예제 행({lid})이 없습니다.")
-            continue
-        r = next(x for x in lines if x["line_id"] == lid)
-        col.markdown(
-            f'<div class="kpi st-k-bad"><div class="l">{name} · {verdict_text(r)}</div>'
-            f'<div class="v">{_won(m["diff_krw"], True)}</div>'
-            f'<div class="s">{r["confirmed_qty"]:,}건 × {r["contract_unit_price"]:,}원 = {r["expected_krw"]:,}원 · 청구 {r["billed_amount_krw"]:,}원</div></div>',
-            unsafe_allow_html=True)
+    t_diff, t_queue, t_log = st.tabs(["청구 행별 대조", "검토 큐·처리", "처리 이력"])
 
-    st.markdown("**청구 행별 대조**")
-    _lines_table(lines)
-    dup = sum(r["reason"] == "duplicate_billing" for r in lines if r["verdict"] == "held")
-    st.markdown(f"**재입력 안내** 같은 실적을 다시 청구한 행 {dup}건을 중복 청구로 보류해 합계에서 뺐습니다. "
-                "그래서 같은 청구를 다시 넣어도 금액이 두 번 잡히지 않습니다(위 계산 결과 기준).")
+    with t_diff:
+        st.markdown("**검증 예제 (차액 ±100,000원)**")
+        ex = {m["line_id"]: m for m in d["mismatches"]}
+        col_s, col_p = st.columns(2)
+        for col, lid, name in ((col_s, "INV-S-202611#1", "매출"), (col_p, "INV-P-202611#1", "매입")):
+            m = ex.get(lid)
+            if m is None:
+                col.info(f"{name} 예제 행({lid})이 없습니다.")
+                continue
+            r = next(x for x in lines if x["line_id"] == lid)
+            col.markdown(
+                f'<div class="kpi st-k-bad"><div class="l">{name} · {verdict_text(r)}</div>'
+                f'<div class="v">{_won(m["diff_krw"], True)}</div>'
+                f'<div class="s">{r["confirmed_qty"]:,}건 × {r["contract_unit_price"]:,}원 = {r["expected_krw"]:,}원 · 청구 {r["billed_amount_krw"]:,}원</div></div>',
+                unsafe_allow_html=True)
+        st.markdown("**청구 행별 대조**")
+        _lines_table(lines)
+        dup = sum(r["reason"] == "duplicate_billing" for r in lines if r["verdict"] == "held")
+        st.markdown(f"**재입력 안내** 같은 실적을 다시 청구한 행 {dup}건을 중복 청구로 보류해 합계에서 뺐습니다. "
+                    "그래서 같은 청구를 다시 넣어도 금액이 두 번 잡히지 않습니다(위 계산 결과 기준).")
 
-    # --- 검토 큐 ---
-    st.subheader("검토 큐")
-    q = review_queue.build_queue(c, month)["data"]
-    s, det = q["summary"], q["detection"]
-    st.markdown(f"**심어둔 오류 탐지 {det['detected']}/{det['planted']}건** · 오탐 {len(det['false_positives'])}건 · "
-                f"검토 대상 {s['queued']}건(일치 {s['matched']}건 제외) — 대기 {s['pending']} · 승인 {s['approved']} · "
-                f"보류 {s['on_hold']} · 반려 {s['rejected']}")
-    items = q["items"]
-    st.dataframe(pd.DataFrame([{"건": i["line_id"], "유형": verdict_text(i), "차액": _won(i["diff_krw"], True),
-                                "처리 상태": STATE_KO[i["state"]] + (" (판정 바뀜, 재검토)" if i["stale"] else ""),
-                                "처리자": i["decided_by"] or NO_DATA, "증빙 ID": i["evidence_id"]} for i in items]
-                              ).style.map(_color, subset=["유형"]), hide_index=True, width="stretch")
+    with t_queue:
+        q = review_queue.build_queue(c, month)["data"]
+        s, det = q["summary"], q["detection"]
+        # 정답표(seed.PLANTED_ERRORS)는 시드 데이터에만 있다. 그 행이 모두 이 데이터에 있을 때만 탐지율을 보여 준다.
+        truth = {f"{inv}#{ln}" for inv, ln, _ in seed.PLANTED_ERRORS}
+        det_txt = (f"**데모 시드의 심어둔 오류 탐지 {det['detected']}/{det['planted']}건** · 오탐 {len(det['false_positives'])}건 · "
+                   if det.get("answer_key_applies", True) and truth <= {r["line_id"] for r in lines} else "")
+        st.markdown(f"{det_txt}검토 대상 {s['queued']}건(일치 {s['matched']}건 제외) — 대기 {s['pending']} · 승인 {s['approved']} · "
+                    f"보류 {s['on_hold']} · 반려 {s['rejected']}")
+        items = q["items"]
+        if not items:
+            st.info("검토할 건이 없습니다. 이 달 청구는 모두 계약 단가와 일치합니다.")
+        else:
+            st.dataframe(pd.DataFrame([{"건": i["line_id"], "유형": verdict_text(i), "차액": _won(i["diff_krw"], True),
+                                        "처리 상태": STATE_KO[i["state"]] + (" (판정 바뀜, 재검토)" if i["stale"] else ""),
+                                        "처리자": i["decided_by"] or NO_DATA, "증빙 ID": i["evidence_id"]} for i in items]
+                                      ).style.map(_color, subset=["유형"]), hide_index=True, width="stretch")
+            by_id = {i["line_id"]: i for i in items}
+            with st.form("stl_form", clear_on_submit=True):
+                st.selectbox("처리할 건", list(by_id), key="stl_line",
+                             format_func=lambda k: f"{k} · {verdict_text(by_id[k])} · {STATE_KO[by_id[k]['state']]}")
+                st.radio("처리", list(ACTION_KO), format_func=ACTION_KO.get, horizontal=True, key="stl_action")
+                st.text_input("처리자", value="데모 검토자", key="stl_actor")
+                st.text_input("사유 (필수)", key="stl_reason", placeholder="예: 계약 변경 합의서 확인")
+                st.form_submit_button("처리 기록", type="primary", on_click=_submit, args=(month,))
+        kind, text = st.session_state.pop("stl_msg", (None, None))
+        if kind:
+            getattr(st, kind)(text)
 
-    by_id = {i["line_id"]: i for i in items}
-    with st.form("stl_form", clear_on_submit=True):
-        st.selectbox("처리할 건", list(by_id), key="stl_line",
-                     format_func=lambda k: f"{k} · {verdict_text(by_id[k])} · {STATE_KO[by_id[k]['state']]}")
-        st.radio("처리", list(ACTION_KO), format_func=ACTION_KO.get, horizontal=True, key="stl_action")
-        st.text_input("처리자", value="데모 검토자", key="stl_actor")
-        st.text_input("사유 (필수)", key="stl_reason", placeholder="예: 계약 변경 합의서 확인")
-        st.form_submit_button("처리 기록", type="primary", on_click=_submit, args=(month,))
-    kind, text = st.session_state.pop("stl_msg", (None, None))
-    if kind:
-        getattr(st, kind)(text)
-
-    # --- 처리 이력(감사 로그): 보기만 가능 ---
-    st.subheader("처리 이력")
-    log = [e for e in review_queue.audit_entries(c) if (e["action"] or "").startswith("review.")]
-    if not log:
-        st.info("아직 처리 이력이 없습니다. 위에서 한 건을 처리하면 여기에 한 줄이 추가됩니다.")
-    else:
-        st.dataframe(pd.DataFrame([{"시각": e["ts"].replace("T", " "), "처리자": e["actor"], "처리": ACTION_KO[e["action"].split(".")[1]],
-                                    "대상": e["target"], "이전 → 이후": f"{STATE_KO[e['before_state']]} → {STATE_KO[e['after_state']]}",
-                                    "사유": e["reason"]} for e in reversed(log)]), hide_index=True, width="stretch")
-    st.caption("이력은 추가만 되고 수정·삭제할 수 없습니다(DB 트리거로도 막혀 있음). 최근 처리가 위에 보입니다.")
+    # --- 처리 이력(감사 로그): 보기만 가능. 검토 큐가 비어도 이력은 보여 준다 ---
+    with t_log:
+        log = [e for e in review_queue.audit_entries(c) if (e["action"] or "").startswith("review.")]
+        if not log:
+            st.info("아직 처리 이력이 없습니다. 검토 큐에서 한 건을 처리하면 여기에 한 줄이 추가됩니다.")
+        else:
+            st.dataframe(pd.DataFrame([{"시각": e["ts"].replace("T", " "), "처리자": e["actor"], "처리": ACTION_KO[e["action"].split(".")[1]],
+                                        "대상": e["target"], "이전 → 이후": f"{STATE_KO[e['before_state']]} → {STATE_KO[e['after_state']]}",
+                                        "사유": e["reason"]} for e in reversed(log)]), hide_index=True, width="stretch")
+        st.caption("이력은 추가만 되고 수정·삭제할 수 없습니다(DB 트리거로도 막혀 있음). 최근 처리가 위에 보입니다.")

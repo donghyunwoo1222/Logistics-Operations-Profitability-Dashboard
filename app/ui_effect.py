@@ -110,8 +110,10 @@ def render_effect(conn=None) -> None:
               f"절감 {_won(t['gross_saving_krw_month'])} − 운영비 {_won(t['automation_cost_krw_month'])}", "fx-ka"),
         _tile(A_TAG, "연 환산 비용", _won(t["net_saving_krw_year"]),
               f"{t['saved_hours_year']:,.0f}시간 · 월 × 12(증감 없음 가정)", "fx-ka"),
-        _tile(M_TAG, "자동 탐지한 심어둔 오류", f"{det['detected']}/{det['planted']}건",
-              f"오탐 {len(det['false_positives'])}건 · 검토 큐 {det['queued']}건 / 청구 {det['total_lines']}행", "fx-km"),
+        _tile(M_TAG, "자동 탐지한 심어둔 오류",
+              f"{det['detected']}/{det['planted']}건" if det.get("answer_key_applies", True) else "정답표 해당 없음",
+              (f"오탐 {len(det['false_positives'])}건 · " if det.get("answer_key_applies", True) else "")
+              + f"검토 큐 {det['queued']}건 / 청구 {det['total_lines']}행", "fx-km"),
         _tile(M_TAG, "처리한 지연 건수", f"{d['delays_processed']:,}건", "C센터 지연 전수 분류·통지문 초안", "fx-km"),
     ]) + "</div>", unsafe_allow_html=True)
 
@@ -122,12 +124,14 @@ def render_effect(conn=None) -> None:
 
     rows = [{"모듈": r["label"], "건수": f"{r['units']:,.1f} {r['unit']} ({r['units_source']})".replace(".0 ", " "),
              "건당 분 (가정)": f"{r['minutes_per_unit']:g}", "Before 수작업 (가정)": f"{r['manual_minutes']:,.1f}분",
-             "After 자동 처리 (실측)": f"{r['auto_seconds']:,.3f}초", "절감 시간": f"{r['saved_hours']:,.2f}시간",
+             "After 자동 처리 (실측)": f"{r['auto_seconds']:,.3f}초" + (" (추정)" if str(r.get("auto_seconds_basis", "실측")).startswith("추정") else ""), "절감 시간": f"{r['saved_hours']:,.2f}시간",
              "절감 비용(가정 시급)": _won(r["saved_krw"])} for r in d["modules"]]
     rows.append({"모듈": "합계", "건수": "", "건당 분 (가정)": "", "Before 수작업 (가정)": f"{t['manual_hours'] * 60:,.1f}분",
                  "After 자동 처리 (실측)": f"{t['auto_hours'] * 3600:,.3f}초", "절감 시간": f"{t['saved_hours_month']:,.2f}시간",
                  "절감 비용(가정 시급)": _won(t["gross_saving_krw_month"])})
     st.table(pd.DataFrame(rows).set_index("모듈"))
+    if t.get("auto_time_has_estimate"):
+        st.caption("'(추정)'으로 표시한 자동 처리 시간은 직접 잰 값이 아니라 추정값입니다.")
 
     with st.expander("측정 방식·환경", expanded=True):
         m, env = measured["method"], measured["environment"]
