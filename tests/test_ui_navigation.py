@@ -13,6 +13,13 @@ def test_every_page_renders_with_one_title(page):
     at = app_at(page, **STATE.get(page, {}))
     assert [t.value for t in at.title] == [TITLES[page]]
     assert len(at.caption) >= 1  # 한 줄 목적 설명
+    assert "이 화면 읽는 법" in [e.label for e in at.expander]  # 읽는 법 블록
+
+
+def test_metric_values_may_wrap_not_truncate():
+    """회귀: 좁은 칸에서 st.metric 값이 '11.2% → 1…'로 잘렸다. CSS 가 줄바꿈을 허용해야 한다(실제 폭은 브라우저에서 확인)."""
+    from app import ui_common
+    assert "stMetricValue" in ui_common.CSS and "text-overflow:clip" in ui_common.CSS
 
 
 @pytest.mark.parametrize("page", PAGES)
@@ -54,7 +61,7 @@ def test_demo_a_numbers_by_page():
     {n.label: n for n in sim.number_input}["인건비 절감률(%)"].set_value(10)
     {n.label: n for n in sim.number_input}["운송비 절감률(%)"].set_value(5)
     sim.run()
-    assert [m.value for m in sim.metric] == ["24", "288", "78", "11.2% → 16.2%"]
+    assert [m.value for m in sim.metric] == ["24", "288", "78", "16.2%"]
     st = md(app_at("settlement"))
     assert "-100,000원" in st.replace("−", "-") and "+100,000원" in st
 

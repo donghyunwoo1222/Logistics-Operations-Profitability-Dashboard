@@ -32,6 +32,10 @@ h1{font-size:1.7rem!important}
 .kpi .s{font-size:.8rem;color:var(--ink)} .kpi .flag{color:var(--bad);font-weight:700}
 .badge{display:inline-block;background:#eef4f7;border:1.5px solid var(--navy);color:var(--navy);border-radius:4px;padding:0 .45rem;font-size:.8rem;font-weight:700;margin-right:.4rem}
 :focus-visible{outline:3px solid #1d4ed8!important;outline-offset:2px}
+.kpi .v{overflow-wrap:anywhere}
+[data-testid="stMetricValue"],[data-testid="stMetricValue"] *,[data-testid="stMetricLabel"],[data-testid="stMetricLabel"] *{
+  white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:anywhere}
+[data-testid="stMetricValue"]{font-size:1.5rem}
 </style>"""
 
 
@@ -62,6 +66,13 @@ def pct(x) -> str:
 
 def signed_pct(x) -> str:
     return "전월 대비 —" if x is None else f"전월 대비 {x * 100:+.1f}%"
+
+
+def howto(*lines: str) -> None:
+    """페이지 제목 바로 아래 '읽는 법' 블록. 이 화면이 답하는 것·먼저 볼 숫자·좋음/나쁨을 2~3줄로 적는다."""
+    with st.expander("이 화면 읽는 법", expanded=True):
+        for ln in lines:
+            st.markdown(f"- {ln}")
 
 
 def card(label, value, sub, bad=False, flag="") -> str:

@@ -70,7 +70,7 @@ def test_simulator_values_and_reset_on_filter_change():
     ins["인건비 절감률(%)"].set_value(10)
     ins["운송비 절감률(%)"].set_value(5)
     at.run()
-    assert [m.value for m in at.metric] == ["24", "288", "78", "11.2% → 16.2%"]
+    assert [m.value for m in at.metric] == ["24", "288", "78", "16.2%"]
     at.session_state["center"] = "C"  # 필터 변경 → 절감률 0
     at.run()
     assert all(n.value == 0 for n in at.number_input)
@@ -82,3 +82,16 @@ def test_simulator_does_not_change_actuals():
     {n.label: n for n in at.number_input}["인건비 절감률(%)"].set_value(20)
     at.run()
     assert "54" in md(at) and "11.2%" in md(at)  # KPI 는 확정 실적 그대로
+
+
+def test_simulator_howto_uses_real_values():
+    at = app_at("simulator")
+    t = md(at)
+    for v in ("인건비 150", "운송비 180", "기타 98", "운영비 428", "0~20 사이 정수"):
+        assert v in t
+    ins = {n.label: n for n in at.number_input}
+    ins["인건비 절감률(%)"].set_value(10)
+    ins["운송비 절감률(%)"].set_value(5)
+    at.run()
+    t = md(at)
+    assert "월 절감 24 → 영업이익 54 + 24 = 78" in t and "11.2% → 16.2%" in t

@@ -13,6 +13,11 @@ ctx = U.load_summary(conn)
 if ctx is None:
     st.stop()
 d, sc = ctx["d"], ctx["scope"]
+ot = d["on_time"]["rate"]
+U.howto("이 화면이 답하는 것: 이번 달 장사가 남았는지, 약속한 정시 출고를 지켰는지.",
+        f"먼저 볼 숫자: 영업이익 {U.fm(d['operating_profit'])}백만원(= 매출 {U.fm(d['revenue'])} − 운영비 {U.fm(d['opex'])})과 "
+        f"정시 출고율 {U.pct(ot)}(목표 97.0%).",
+        "좋음: 영업이익이 양수이고 전월보다 줄지 않음, 정시 출고율이 97.0% 이상. 나쁨: 붉은 '▼' 표시(적자·목표 미달).")
 U.kpi_cards(d, ctx["prev"])
 
 st.subheader("월별 매출·운영비")

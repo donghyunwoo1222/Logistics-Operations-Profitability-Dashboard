@@ -7,6 +7,9 @@ from app import ui_common as U
 conn = U.get_conn()
 st.title("센터 지연·개선안")
 st.caption("센터를 고르면 정시 출고가 늦어진 원인과 주문을 보고, 개선안 두 가지를 가상으로 비교합니다.")
+U.howto("이 화면이 답하는 것: 센터의 정시 출고가 왜 늦어졌는지, 어떤 개선안이 목표 97%에 닿는지.",
+        "먼저 볼 숫자: 맨 위 '목표 97%까지 필요한 정시' 건수. 원인 표의 합계는 지연 출고 건수와 같아야 하고, 원인 미확인은 따로 셉니다.",
+        "개선안은 '목표 97% 달성'이 ✔이면 목표에 닿는 안, ▼이면 부족한 건수만큼 모자란 안입니다(입력값에 따른 가상 계산).")
 month = st.session_state.month
 st.caption(f"기준 월: {month} (왼쪽 메뉴의 공통 필터에서 바꿉니다)")
 st.selectbox("지연을 볼 센터", [U.ALL] + U.CENTERS, key="delay_center",
