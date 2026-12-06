@@ -8,7 +8,7 @@ import sqlite3
 import pandas as pd
 import streamlit as st
 
-from app import calc, db, seed
+from app import calc, db, seed, ui_center
 
 MONTHS = [f"2026-{m:02d}" for m in range(6, 12)]
 DEFAULT_MONTH, ALL = "2026-11", "전체"
@@ -27,6 +27,8 @@ st.markdown("""<style>
 .kpi.bad{border-top-color:var(--bad)}
 .kpi .l{font-size:.8rem;color:#475467}.kpi .v{font-size:1.6rem;font-weight:700;color:var(--navy)}
 .kpi .s{font-size:.8rem;color:var(--ink)} .kpi .flag{color:var(--bad);font-weight:700}
+.badge{display:inline-block;background:#eef4f7;border:1.5px solid var(--navy);color:var(--navy);border-radius:4px;padding:0 .45rem;font-size:.8rem;font-weight:700;margin-right:.4rem}
+:focus-visible{outline:3px solid #1d4ed8!important;outline-offset:2px}
 </style>""", unsafe_allow_html=True)
 
 
@@ -64,15 +66,18 @@ def signed_pct(x) -> str:
 st.session_state.setdefault("month", DEFAULT_MONTH)
 st.session_state.setdefault("center", ALL)
 st.session_state.setdefault("customer", ALL)
+st.session_state.setdefault("delay_center", ALL)
 
 
 def reset_filters():
-    st.session_state.update(month=DEFAULT_MONTH, center=ALL, customer=ALL)
+    st.session_state.update(month=DEFAULT_MONTH, center=ALL, customer=ALL, delay_center=ALL)
 
 
 def drill(key, value):
     """행의 '상세 보기'는 해당 센터·고객만 바꾸고 나머지 필터(월 등)는 그대로 둔다."""
     st.session_state[key] = value
+    if key == "center":  # 센터 행 → 아래 지연 상세도 같은 센터로 열린다
+        st.session_state.delay_center = value
 
 
 conn = get_conn()
@@ -189,7 +194,7 @@ else:
 rep, sim = st.columns(2)
 with rep:
     st.subheader("월간 리포트")
-    st.caption("규칙 기반 리포트(#18)와 C센터 지연 상세(#20)는 다음 단계에서 이 자리에 들어옵니다.")
+    ui_center.render_report(conn, month, center, customer)
 with sim:
     st.subheader("비용 절감 시뮬레이터")
     cost = d["cost"]
@@ -221,3 +226,15 @@ with sim:
             m3.metric("개선 후 영업이익(백만원)", fm(s["profit_after"]))
             m4.metric("영업이익률", f"{pct(d['margin'])} → {pct(s['margin_after'])}")
         st.caption("가정: 품질·물량·매출은 그대로 두고 비용만 줄어든다고 본 시뮬레이션이며 확정 실적은 바뀌지 않습니다.")
+
+# --- 5. 센터 지연 상세(#20) → 6. 개선안 비교(#22): 센터 → 지연 원인 → 개선안 순서 ---------------
+st.subheader("센터 지연 상세")
+st.selectbox("지연을 볼 센터", [ALL] + CENTERS, key="delay_center",
+             format_func=lambda c: "센터를 선택하세요" if c == ALL else CENTER_NAMES[c])
+dc = st.session_state.delay_center
+if dc == ALL:
+    st.info("센터를 고르면 지연 원인과 주문 목록을 보여 줍니다. 위 센터 표의 '상세 보기'로도 열립니다.")
+else:
+    ui_center.render_center_detail(conn, month, dc)
+    st.subheader("개선안 비교")
+    ui_center.render_scenarios(conn, month, dc)
