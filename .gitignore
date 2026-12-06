@@ -6,3 +6,6 @@ data/*.db
 data/*.sqlite
 .env
 data/
+
+# agent worktrees (local only)
+.claude/worktrees/
