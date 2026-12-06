@@ -58,7 +58,7 @@ PLANTED_ERRORS = [
 ]
 PLANTED_COUNTS = {"missing_rate": 2, "unit_mismatch": 2, "duplicate": 3}
 
-_TABLES = ["billing_line", "service_actual", "contract_rate", "orders", "monthly_ops",
+_TABLES = ["notification", "extra_freight", "shipment_leg", "shipment", "global_assumption", "billing_line", "service_actual", "contract_rate", "orders", "monthly_ops",
            "monthly_ledger", "fx_snapshot", "partner", "customer", "center"]
 
 
@@ -116,6 +116,44 @@ def _settlement(conn):
     conn.executemany("INSERT INTO billing_line VALUES (?,?,?,?,?,?,?,?,?)", lines)
 
 
+# 글로벌 가상 운송 1건. 값은 모두 가정(docs/GLOBAL_CASE.md). 11월 집계에는 더하지 않는 독립 예제.
+GLOBAL_SHIPMENT_ID = "GL-2026-0001"
+GLOBAL_ASSUMPTIONS = [
+    ("planned_dep", "2026-11-20", "선적 예정일(기획서에는 '3일 지연'만 있음)"),
+    ("actual_dep", "2026-11-23", "예정일 +3일. 지연 일수는 두 날짜 차이로 계산"),
+    ("original_leg_transit", "3일 (11-20 -> 11-23 예정)", "허브 경유 혼재 항공 가정"),
+    ("due_date", "2026-11-24", "납기. 원 운송편에 여유 1일만 두었다고 가정"),
+    ("alternate_leg", "직항 특송 11-23 출발 -> 11-24 도착", "대체편 후보 1건 가정"),
+    ("extra_freight_krw", "1200000", "대체편 추가 운임 KRW 1,200,000. 환율 효과와 별도 행"),
+    ("confirmed_rate_krw_per_eur", "1500", "확정 환율(기획서). 기준일 2026-11-20 은 가정"),
+    ("delay_reason", "수출 서류 보완(보완 가능한 서류 보류)", "지연 사유는 가정"),
+    ("incoterm", "DAP 프랑크푸르트", "도착지 인도 조건 가정(수입통관·관세는 매수인 몫)"),
+    ("notification_times", "11-20 15:00 / 11-21 10:00 / 11-21 16:30 / 11-24 14:00", "고객 통지 시각·내용은 가정"),
+]
+
+
+def _global_case(conn):
+    conn.executemany("INSERT INTO partner VALUES (?,?,?)", [("P3", "가상 항공 포워더 GL-Air", "transport"),
+                                                           ("P4", "가상 특송사 GL-Express", "transport")])
+    fx_id = conn.execute("INSERT INTO fx_snapshot (snapshot_date,currency,rate_krw,amount_orig,amount_krw) "
+                         "VALUES ('2026-11-20','EUR',1500,2000,3000000)").lastrowid
+    sid = GLOBAL_SHIPMENT_ID
+    conn.execute("INSERT INTO shipment VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                 (sid, "KR-ICN", "DE-FRA", "P3", "DAP", "2026-11-20", "2026-11-23", "2026-11-23", "2026-11-24",
+                  "2026-11-24", "수출 서류 보완(보완 가능한 서류 보류)", 2000, fx_id))
+    conn.executemany("INSERT INTO shipment_leg VALUES (?,?,?,?,?,?,?,?)", [
+        ("GL-L1", sid, "original", "P3", "air", "2026-11-20", "2026-11-23", 0),
+        ("GL-L2", sid, "alternate", "P4", "express", "2026-11-23", "2026-11-24", 1)])
+    conn.execute("INSERT INTO extra_freight (shipment_id,leg_id,description,amount_krw) VALUES (?,?,?,?)",
+                 (sid, "GL-L2", "대체편(직항 특송) 추가 운임", 1_200_000))
+    conn.executemany("INSERT INTO notification (shipment_id,sent_ts,channel,content) VALUES (?,?,?,?)", [
+        (sid, "2026-11-20T15:00:00", "email", "수출 서류 보완으로 선적이 11-23 출발(3일 지연)로 바뀝니다. 원 운송편 기준 도착은 11-26 예상이며 납기 11-24보다 늦습니다. 대체편을 확인해 곧 다시 안내드리겠습니다."),
+        (sid, "2026-11-21T10:00:00", "email", "대체편(직항 특송, 11-23 출발·11-24 도착)이면 납기를 맞출 수 있습니다. 추가 운임 KRW 1,200,000은 별도 청구되며 승인을 요청드립니다."),
+        (sid, "2026-11-21T16:30:00", "phone", "고객 승인 확인. 대체편으로 확정했습니다."),
+        (sid, "2026-11-24T14:00:00", "portal", "독일 도착지 인도가 완료되었습니다.")])
+    conn.executemany("INSERT INTO global_assumption VALUES (?,?,?)", GLOBAL_ASSUMPTIONS)
+
+
 def seed(conn):
     """DB 를 비우고 seed 를 다시 넣는다(멱등). 호출 전에 db.init_schema 가 되어 있어야 한다."""
     with conn:
@@ -139,6 +177,7 @@ def seed(conn):
             conn.execute("INSERT INTO monthly_ledger VALUES (?,'ALL','revenue',?)", (month, int(rev * M)))
             conn.execute("INSERT INTO monthly_ledger VALUES (?,'ALL','opex',?)", (month, int(opex * M)))
         _settlement(conn)
+        _global_case(conn)
         # 감사 로그는 지울 수 없으므로 seed 가 비우지 않는다. 표지 행은 한 번만 넣는다.
         conn.execute("INSERT INTO audit_log (ts,actor,action,detail) SELECT '2026-12-06T00:00:00','seed','seed',? "
                      "WHERE NOT EXISTS (SELECT 1 FROM audit_log WHERE action='seed')", (f"SEED={SEED}",))
