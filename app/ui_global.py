@@ -180,31 +180,43 @@ def _doc_block() -> None:
 
 def render_global(conn) -> None:
     st.markdown(CSS, unsafe_allow_html=True)
-    st.subheader("국제운송: 한국 → 독일 (가상 1건)")
     rs = [global_ship.get_shipment(conn, SID), global_ship.delay_status(conn, SID),
           global_ship.compare_alternatives(conn, SID)]
     bad = next((r for r in rs if r["status"] != "ok"), None)
+    t_ship, t_cost, t_other = st.tabs(["일정·대체편·통지", "환율 효과·추가 운임", "견적·서류 점검"])
     if bad:
-        st.info(f"자료 없음: {bad['reason']}")
+        for t in (t_ship, t_cost):
+            with t:
+                st.info(f"자료 없음: {bad['reason']}")
     else:
         info, delay, cmp_ = (r["data"] for r in rs)
         s = info["shipment"]
+        chosen = next((a for a in cmp_["alternates"] if a["chosen"]), None)
+        late = delay["is_late"]
         st.caption(f"운송 {s['shipment_id']} · 인코텀즈 {s['incoterm']} · 모든 값은 가상입니다.")
-        st.markdown("**1. 일정과 지연 판정**")
-        _timeline(info, delay)
-        st.markdown("**2. 대체 운송편 비교**")
-        _alternatives(cmp_)
-        st.markdown("**3. 고객 통지 이력**")
-        st.dataframe(pd.DataFrame([{"시각": n["sent_ts"].replace("T", " ")[:16], "수단": CHANNEL_KO[n["channel"]],
-                                    "내용": n["content"]} for n in info["notifications"]]),
-                     hide_index=True, width="stretch")
-        st.markdown("**4. 비용·정산: 환율 효과와 추가 운임**")
-        _fx_block(conn, info, cmp_)
-        with st.expander("5. 가정값 (화면의 날짜·운임·통지 시각은 모두 가정)"):
-            st.table(pd.DataFrame([{"항목": a["item"], "가정값": a["value"], "근거": a["basis"]}
-                                   for a in info["assumptions"]]).set_index("항목"))
-            st.caption("가정값은 확정 전 초안입니다. " + VIRTUAL_NOTE)
-    st.markdown("**6. 신규 고객 견적 (가상)**")
-    _quote_block()
-    st.markdown("**7. 서류 점검 (가상 샘플)**")
-    _doc_block()
+        st.markdown('<div class="kpis">' + "".join([
+            kpi("출발 지연", f"{delay['dep_delay_days']}일", "계획 대비 실제 출발", bool(delay["dep_delay_days"])),
+            kpi("원 운송편 납기", f"{delay['late_days']}일 초과" if late else "이내", "출발 지연을 반영한 예상 도착", late),
+            kpi("대체편 추가 운임", won(chosen["extra_freight_krw"]) if chosen else "—", "선택한 대체편 기준"),
+        ]) + "</div>", unsafe_allow_html=True)
+        with t_ship:
+            st.markdown("**1. 일정과 지연 판정**")
+            _timeline(info, delay)
+            st.markdown("**2. 대체 운송편 비교**")
+            _alternatives(cmp_)
+            st.markdown("**3. 고객 통지 이력**")
+            st.dataframe(pd.DataFrame([{"시각": n["sent_ts"].replace("T", " ")[:16], "수단": CHANNEL_KO[n["channel"]],
+                                        "내용": n["content"]} for n in info["notifications"]]),
+                         hide_index=True, width="stretch")
+        with t_cost:
+            st.markdown("**4. 비용·정산: 환율 효과와 추가 운임**")
+            _fx_block(conn, info, cmp_)
+            with st.expander("5. 가정값 (화면의 날짜·운임·통지 시각은 모두 가정)"):
+                st.table(pd.DataFrame([{"항목": a["item"], "가정값": a["value"], "근거": a["basis"]}
+                                       for a in info["assumptions"]]).set_index("항목"))
+                st.caption("가정값은 확정 전 초안입니다. " + VIRTUAL_NOTE)
+    with t_other:
+        st.markdown("**6. 신규 고객 견적 (가상)**")
+        _quote_block()
+        st.markdown("**7. 서류 점검 (가상 샘플)**")
+        _doc_block()

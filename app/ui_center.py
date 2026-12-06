@@ -20,7 +20,12 @@ PAGE_SIZE = 50
 PROCESS_KO = {"picking": "피킹", "packing": "포장", "dispatch": "배차"}
 SHIFT_KO = {"day": "주간", "evening": "저녁", "night": "야간"}
 STATUS_KO = {"confirmed": "확인됨", "unconfirmed": "미확인"}
-DEFAULTS = {"A": (450, 3_600_000), "B": (350, 1_500_000)}  # 예시 입력값(이슈 #21·#22): 개선 건수, 월 추가비용(원)
+# 예시 입력값(이슈 #21·#22): 센터별 {안: (개선 건수, 월 추가비용(원))}. 개선 건수는 그 센터의 지연 건수(A 240, B 136, C 615)를 넘으면 거절되므로 센터마다 따로 둔다.
+DEFAULTS_BY_CENTER = {
+    "A": {"A": (180, 1_440_000), "B": (120, 500_000)},
+    "B": {"A": (100, 800_000), "B": (60, 300_000)},
+    "C": {"A": (450, 3_600_000), "B": (350, 1_500_000)},
+}
 BAR_COLORS = {"기준": "#8a94a6", "안 A": "#3b78c2", "안 B": "#0f9d8f"}  # 색은 안(entity)을 따르고, 값은 막대 위 숫자로도 표시
 
 
@@ -62,12 +67,13 @@ def _delay_items(_conn, month: str, center: str, _version: int = 0):
     return process_center_delays(_conn, month, center)
 
 
-def render_center_detail(conn, month: str, center: str) -> None:
+def render_center_cards(conn, month: str, center: str) -> bool:
+    """센터 지연 KPI 카드. 자료가 없으면 안내만 보이고 False(페이지가 아래 내용을 그리지 않게)."""
     name = CENTER_NAMES[center]
     r = calc.get_center_delay(conn, month, center)
     if r["status"] != "ok":
         st.info(f"{NO_DATA}: {r['reason']}")
-        return
+        return False
     d = r["data"]
     miss = d["on_time_rate"] < d["target_rate"]
     st.markdown('<div class="kpis">' + "".join([
@@ -77,6 +83,15 @@ def render_center_detail(conn, month: str, center: str) -> None:
         kpi("목표 97%까지 필요한 정시", f"{d['gap_to_target']:,}건",
             f"목표 정시 {d['target_on_time']:,}건 − 현재 {d['on_time']:,}건"),
     ]) + "</div>", unsafe_allow_html=True)
+    return True
+
+
+def render_center_detail(conn, month: str, center: str) -> None:
+    r = calc.get_center_delay(conn, month, center)
+    if r["status"] != "ok":
+        st.info(f"{NO_DATA}: {r['reason']}")
+        return
+    d = r["data"]
 
     st.markdown("**지연 원인 구성**")
     total = sum(c["count"] for c in d["causes"])
@@ -153,21 +168,25 @@ def render_scenarios(conn, month: str, center: str) -> None:
     st.markdown('<span class="badge">가상 시나리오</span> 물량은 기준월 건수로 고정, 개선 건수·비용은 예시 입력값입니다. '
                 '각 안은 기준에서 따로 계산하며(합산하지 않음) 원본 실적은 바뀌지 않습니다.', unsafe_allow_html=True)
 
-    vals = {n: list(v) for n, v in DEFAULTS.items()}
+    defaults = DEFAULTS_BY_CENTER[center]
+    vals = {n: list(v) for n, v in defaults.items()}
     with st.expander("내 값으로 바꿔 보기 (선택)"):
-        for n in DEFAULTS:
+        for n in defaults:
             a, c = st.columns(2)
-            vals[n][0] = a.number_input(f"안 {n} 개선 건수(건)", 0, 100_000, DEFAULTS[n][0], step=10, key=f"sc_{n}_n_{month}_{center}")
-            vals[n][1] = c.number_input(f"안 {n} 월 추가비용(원)", 0, 1_000_000_000, DEFAULTS[n][1], step=100_000, key=f"sc_{n}_c_{month}_{center}")
+            vals[n][0] = a.number_input(f"안 {n} 개선 건수(건)", 0, 100_000, defaults[n][0], step=10, key=f"sc_{n}_n_{month}_{center}")
+            vals[n][1] = c.number_input(f"안 {n} 월 추가비용(원)", 0, 1_000_000_000, defaults[n][1], step=100_000, key=f"sc_{n}_c_{month}_{center}")
 
     def run(v):
         return calc.compare_scenarios(conn, month, center, [
             {"name": n, "extra_on_time": int(x[0]), "monthly_cost_krw": int(x[1])} for n, x in v.items()])
 
     res = run(vals)
-    if res["status"] != "ok":  # 거절 사유를 보여주고, 표는 예시 입력값으로 계속 보여 준다
+    if res["status"] != "ok":  # 거절 사유를 보여주고, 표는 그 센터의 예시 입력값으로 계속 보여 준다
         st.error(f"입력을 확인해 주세요: {res['reason']}")
-        res = run({n: list(v) for n, v in DEFAULTS.items()})
+        res = run({n: list(v) for n, v in defaults.items()})
+    if res["status"] != "ok":  # 예시 값마저 거절되면(자료가 바뀐 경우) 결과를 그리지 않는다
+        st.info(f"{NO_DATA}: 이 센터는 예시 값으로 개선안을 계산할 수 없습니다. 입력을 바꿔 보세요.")
+        return
     out = res["data"]["results"]
 
     rows = [{"안": "기준", "추가 정시(건)": "0", "예상 정시율": pct(b["on_time_rate"]), "월 추가비용(백만원)": "0",

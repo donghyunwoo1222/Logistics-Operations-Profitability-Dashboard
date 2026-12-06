@@ -1,0 +1,177 @@
+"""화면 공통: 상수·표시 formatter·공통 필터 상태·KPI 카드·DB 연결. 모든 페이지(views/*.py)가 가져다 쓴다.
+
+여기 있는 함수는 calc 가 준 값을 보기 좋게 바꾸는 일(단위 환산·자리수)과 필터 상태 관리만 한다. 계산식은 없다.
+모든 데이터는 가상이다.
+"""
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+
+import streamlit as st
+
+from app import calc, db, seed
+
+MONTHS = [f"2026-{m:02d}" for m in range(6, 12)]
+DEFAULT_MONTH, ALL = "2026-11", "전체"
+CENTERS, CUSTOMERS = ["A", "B", "C"], ["A", "B", "C", "D"]
+CENTER_NAMES = {"A": "수도권 A", "B": "중부권 B", "C": "영남권 C"}
+TARGET = 0.97  # 정시 출고율 목표(기획서). 비교만 하고 비율은 calc 가 준다.
+COST_LABELS = {"labor": "인건비", "transport": "운송비", "other": "기타"}
+NO_DATA = "자료 없음"
+PERSIST = ("month", "center", "customer", "delay_center")  # 페이지를 옮겨도 남겨 둘 상태 키
+
+CSS = """<style>
+:root{--navy:#14284b;--teal:#0f766e;--bad:#b42318;--ink:#1d2939;--line:#d0d9e4;--soft:#eef4f7}
+.block-container{padding-top:2.5rem;max-width:1200px}
+h1{font-size:1.7rem!important}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.6rem;margin:.4rem 0 1rem}
+.kpi{border:1px solid var(--line);border-top:3px solid var(--teal);border-radius:6px;padding:.6rem .8rem;background:var(--soft)}
+.kpi.bad{border-top-color:var(--bad)}
+.kpi .l{font-size:.8rem;color:#475467}.kpi .v{font-size:1.6rem;font-weight:700;color:var(--navy)}
+.kpi .s{font-size:.8rem;color:var(--ink)} .kpi .flag{color:var(--bad);font-weight:700}
+.badge{display:inline-block;background:#eef4f7;border:1.5px solid var(--navy);color:var(--navy);border-radius:4px;padding:0 .45rem;font-size:.8rem;font-weight:700;margin-right:.4rem}
+:focus-visible{outline:3px solid #1d4ed8!important;outline-offset:2px}
+.kpi .v{overflow-wrap:anywhere}
+[data-testid="stMetricValue"],[data-testid="stMetricValue"] *,[data-testid="stMetricLabel"],[data-testid="stMetricLabel"] *{
+  white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:anywhere}
+[data-testid="stMetricValue"]{font-size:1.5rem}
+</style>"""
+
+
+@st.cache_resource
+def _seed_bytes() -> bytes:
+    c = db.connect()
+    db.init_schema(c)
+    seed.seed(c)
+    return c.serialize()
+
+
+def get_conn() -> sqlite3.Connection:
+    """실행마다 독립된 연결(공유 연결은 sqlite 스레드 제한에 걸린다). 시드는 한 번만 만든다."""
+    c = db.connect()
+    c.deserialize(_seed_bytes())
+    return c
+
+
+# --- 표시 전용 formatter (계산 아님: 단위 환산·자리수) -----------------------------
+
+def fm(krw) -> str:
+    return NO_DATA if krw is None else f"{krw / 1e6:,.1f}".removesuffix(".0")
+
+
+def pct(x) -> str:
+    return NO_DATA if x is None else f"{x * 100:.1f}%"
+
+
+def signed_pct(x) -> str:
+    return "전월 대비 —" if x is None else f"전월 대비 {x * 100:+.1f}%"
+
+
+def howto(*lines: str) -> None:
+    """페이지 제목 바로 아래 '읽는 법' 블록. 이 화면이 답하는 것·먼저 볼 숫자·좋음/나쁨을 2~3줄로 적는다."""
+    with st.expander("이 화면 읽는 법", expanded=True):
+        for ln in lines:
+            st.markdown(f"- {ln}")
+
+
+def card(label, value, sub, bad=False, flag="") -> str:
+    f = f' <span class="flag">{flag}</span>' if flag else ""
+    return f'<div class="kpi{" bad" if bad else ""}"><div class="l">{label}</div><div class="v">{value}</div><div class="s">{sub}{f}</div></div>'
+
+
+def card_row(cards: list[str]) -> None:
+    st.markdown('<div class="kpis">' + "".join(cards) + "</div>", unsafe_allow_html=True)
+
+
+# --- 필터 상태: session_state 가 재실행·페이지 이동에도 값을 유지한다 ---------------
+
+def init_state() -> None:
+    s = st.session_state
+    s.setdefault("month", DEFAULT_MONTH)
+    s.setdefault("center", ALL)
+    s.setdefault("customer", ALL)
+    s.setdefault("delay_center", ALL)
+    for k in PERSIST:  # 위젯이 그려지지 않는 페이지에서도 값이 지워지지 않게 다시 써 둔다
+        s[k] = s[k]
+
+
+def reset_filters() -> None:
+    st.session_state.update(month=DEFAULT_MONTH, center=ALL, customer=ALL, delay_center=ALL)
+
+
+def drill(key, value, go_delay=False) -> None:
+    """행의 '상세 보기'는 해당 센터·고객만 바꾸고 나머지 필터(월 등)는 그대로 둔다."""
+    st.session_state[key] = value
+    if key == "center":  # 센터 행 → 지연 페이지도 같은 센터로 열린다
+        st.session_state.delay_center = value
+    if go_delay:
+        st.session_state.go_delay = True
+
+
+def sidebar_filters(active: bool) -> None:
+    """공통 필터. 필터를 쓰지 않는 페이지에서는 값을 보여 주되 잠근다(페이지 이동 시 위치가 바뀌지 않게)."""
+    with st.sidebar:
+        st.markdown("**공통 필터**")
+        st.selectbox("월", MONTHS, key="month", disabled=not active)
+        st.selectbox("센터", [ALL] + CENTERS, key="center", disabled=not active, format_func=lambda c: CENTER_NAMES.get(c, c))
+        st.selectbox("고객", [ALL] + CUSTOMERS, key="customer", disabled=not active,
+                     format_func=lambda c: c if c == ALL else f"고객 {c}")
+        st.button("필터 초기화", on_click=reset_filters, key="reset_top", width="stretch", disabled=not active)
+        st.caption("이 페이지에 적용됩니다." if active else "이 페이지는 필터를 쓰지 않고 자체 선택을 가집니다.")
+
+
+@dataclass
+class Scope:
+    month: str
+    center: str | None
+    customer: str | None
+
+    @property
+    def sig(self) -> str:  # 시뮬레이터 위젯 key 에 넣어 필터가 바뀌면 0 으로 돌아가게 한다
+        return f"{self.month}|{self.center}|{self.customer}"
+
+
+def scope() -> Scope:
+    s = st.session_state
+    return Scope(s.month, None if s.center == ALL else s.center, None if s.customer == ALL else s.customer)
+
+
+def scope_caption() -> None:
+    sc = scope()
+    st.caption(f"범위: {sc.month} · {CENTER_NAMES.get(sc.center, '센터 전체')} · {'고객 ' + sc.customer if sc.customer else '고객 전체'} "
+               "(바꾸려면 왼쪽 메뉴의 공통 필터)")
+
+
+def load_summary(conn):
+    """선택 범위의 월 요약과 전월 요약. 자료가 없으면 이 페이지에만 빈 상태를 보이고 None 을 돌려준다."""
+    sc = scope()
+    res = calc.get_month_summary(conn, sc.month, sc.center, sc.customer)
+    if res["status"] != "ok":
+        st.warning(f"{NO_DATA}: {res['reason']}" if res["status"] == "no_data" else f"입력 오류: {res['reason']}")
+        st.button("필터 초기화", on_click=reset_filters, key="reset_empty")
+        return None
+    prev = calc.get_month_summary(conn, calc._prev_month(sc.month), sc.center, sc.customer)  # 전월 원값 표시용
+    return {"d": res["data"], "prev": prev["data"] if prev["status"] == "ok" else None, "scope": sc}
+
+
+def kpi_cards(d, prev, only=None) -> None:
+    ot = d["on_time"]["rate"]
+    ot_miss = ot is not None and ot < TARGET
+    profit_neg = d["operating_profit"] < 0
+    mom = d["mom"]
+
+    def pv(fn):
+        return f"전월 {fn(prev)}" if prev else "전월 자료 없음"
+
+    cards = {
+        "revenue": card("매출", fm(d["revenue"]), signed_pct(mom["revenue_change"])),
+        "opex": card("운영비", fm(d["opex"]), pv(lambda p: fm(p["opex"]))),
+        "profit": card("영업이익", fm(d["operating_profit"]), signed_pct(mom["profit_change"]),
+                       profit_neg, "▼ 적자" if profit_neg else ""),
+        "margin": card("영업이익률", pct(d["margin"]), pv(lambda p: pct(p["margin"]))),
+        "ontime": card("정시 출고율", pct(ot),
+                       f"{d['on_time']['on_time']:,}/{d['on_time']['total']:,} · 목표 97.0%" if ot is not None else "정시 자료 없음",
+                       ot_miss, "▼ 목표 미달" if ot_miss else ("✔ 목표 충족" if ot is not None else "")),
+    }
+    card_row([cards[k] for k in (only or cards)])
