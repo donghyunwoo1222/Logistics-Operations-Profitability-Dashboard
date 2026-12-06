@@ -4,6 +4,8 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from tests._ui import outside_tabs
+
 APP = Path(__file__).resolve().parents[1] / "streamlit_app.py"
 
 
@@ -35,7 +37,7 @@ def test_report_block_on_dashboard(at):
 
 
 def test_no_center_selected_shows_prompt(at):
-    assert not at.table and any("센터를 고르면" in i.value for i in at.info)
+    assert not outside_tabs(at, "table") and any("센터를 고르면" in i.value for i in at.info)
 
 
 def test_center_c_detail_values_and_filters_kept(at):
@@ -47,7 +49,7 @@ def test_center_c_detail_values_and_filters_kept(at):
     causes = tbl(at, 0)
     assert list(causes["건수"]) == ["240", "165", "130", "80", "615"]
     assert "대사: 원인 합계 615 = 지연 출고 615 ✔ 일치" in " ".join(c.value for c in at.caption)
-    orders = at.dataframe[-1].value  # 지연 주문 목록(첫 쪽 50건)
+    orders = outside_tabs(at, "dataframe")[-1].value  # 지연 주문 목록(첫 쪽 50건)
     assert len(orders) == 50
     assert list(orders.columns[:7]) == ["주문 ID", "고객", "마감", "실제 출고", "공정", "교대조", "원인"]
     assert "원인 확인 상태" in orders.columns
@@ -58,7 +60,7 @@ def test_center_c_detail_values_and_filters_kept(at):
 def test_cause_filter_narrows_list_and_page_counts(at):
     open_c(at)
     next(s for s in at.selectbox if s.label == "원인으로 좁히기").select("원인 미확인").run()
-    assert len(at.dataframe[-1].value) == 50
+    assert len(outside_tabs(at, "dataframe")[-1].value) == 50
     assert any("80건 중 1~50" in c.value for c in at.caption) or any("80건 중" in c.value for c in at.caption)
 
 

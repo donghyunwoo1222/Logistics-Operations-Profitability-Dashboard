@@ -8,7 +8,7 @@ import sqlite3
 import pandas as pd
 import streamlit as st
 
-from app import calc, db, seed, ui_center
+from app import calc, db, seed, ui_center, ui_effect, ui_global, ui_monthly
 
 MONTHS = [f"2026-{m:02d}" for m in range(6, 12)]
 DEFAULT_MONTH, ALL = "2026-11", "전체"
@@ -238,3 +238,14 @@ else:
     ui_center.render_center_detail(conn, month, dc)
     st.subheader("개선안 비교")
     ui_center.render_scenarios(conn, month, dc)
+
+# --- 7. 확장 화면: 글로벌 운송(#26~28) · 자동화 효과(#31) · 월간 보고서(#29) -------------------
+st.divider()
+st.subheader("확장 화면")
+t_global, t_effect, t_monthly = st.tabs(["글로벌 운송", "자동화 효과", "월간 보고서"])
+with t_global:
+    ui_global.render_global(conn)
+with t_effect:
+    ui_effect.render_effect(conn)
+with t_monthly:
+    ui_monthly.render_monthly(conn)

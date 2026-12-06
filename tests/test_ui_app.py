@@ -4,6 +4,8 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from tests._ui import outside_tabs
+
 
 APP = Path(__file__).resolve().parents[1] / "streamlit_app.py"
 
@@ -61,7 +63,7 @@ def test_drill_keeps_other_filters(at):
 
 
 def test_simulator_values_and_reset_on_filter_change(at):
-    ins = {n.label: n for n in at.number_input}
+    ins = {n.label: n for n in outside_tabs(at, "number_input")}
     assert all(n.value == 0 for n in ins.values())  # 초기 0/0/0
     ins["인건비 절감률(%)"].set_value(10)
     ins["운송비 절감률(%)"].set_value(5)
@@ -69,12 +71,12 @@ def test_simulator_values_and_reset_on_filter_change(at):
     assert [m.value for m in at.metric] == ["24", "288", "78", "11.2% → 16.2%"]
     at.session_state["center"] = "C"  # 필터 변경 → 절감률 0
     at.run()
-    assert all(n.value == 0 for n in at.number_input)
+    assert all(n.value == 0 for n in outside_tabs(at, "number_input"))
     assert not at.exception
 
 
 def test_simulator_does_not_change_actuals(at):
-    ins = {n.label: n for n in at.number_input}
+    ins = {n.label: n for n in outside_tabs(at, "number_input")}
     ins["인건비 절감률(%)"].set_value(20)
     at.run()
     assert "54" in md(at) and "11.2%" in md(at)  # KPI 는 확정 실적 그대로
