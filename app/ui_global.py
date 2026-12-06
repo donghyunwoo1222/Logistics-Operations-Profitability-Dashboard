@@ -1,8 +1,8 @@
 """화면 조각: 국제운송 타임라인(#26), 신규 고객 견적(#27), 서류 점검 결과(#28). 탭 연결은 streamlit_app.py 쪽에서 한다.
 
-계산은 global_ship·calc(fx_effect, quote_price)·doccheck 만 부른다. 이 파일은 입력 파싱·표시·단위 환산만 한다.
-예외 2곳: 견적 원가 = 수량×단가 합(입력 합산)과 예상 이익 = 제안가 − 원가(뺄셈)는 calc 에 창구가 없어 여기서 한다
-(최종 보고에 core/quote.py 창구 제안). 모든 데이터는 가상이다.
+계산은 global_ship·calc(shipment_fx, quote_estimate)·doccheck 만 부른다. 이 파일은 입력 파싱·표시·단위 환산만 한다.
+확정 환율·선택한 대체편 운임·견적 원가/이익은 모두 calc 반환값이다. 직접 입력한 기준 환율은 '가정'으로 따로 표시한다.
+모든 데이터는 가상이다.
 """
 from __future__ import annotations
 
@@ -95,37 +95,33 @@ def _alternatives(cmp_: dict) -> None:
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
 
 
-def _fx_block(conn, info: dict, cmp_: dict) -> None:
-    snap = conn.execute("SELECT rate_krw, snapshot_date FROM fx_snapshot WHERE fx_id=?",
-                        (info["shipment"]["revenue_fx_id"],)).fetchone()
-    base_def = str(round(snap["rate_krw"])) if snap else ""
+def _fx_block(conn) -> None:
     st.markdown(f'<div class="gl-virtual"><span class="badge">가상 시나리오</span>{VIRTUAL_NOTE}</div>',
                 unsafe_allow_html=True)
     c1, c2 = st.columns(2)
-    base_txt = c1.text_input("기준 환율 (원/EUR, 확정값 기준일 " + (snap["snapshot_date"] if snap else "없음") + ")",
-                             base_def, key="gl_base")
-    scen_txt = c2.text_input("시나리오 환율 (원/EUR, 별도 입력)", "1575", key="gl_scen")
+    scen_txt = c1.text_input("시나리오 환율 (원/EUR, 가정 · 별도 입력)", "1575", key="gl_scen")
+    base_txt = c2.text_input("기준 환율 가정 (원/EUR, 비우면 확정 환율 사용)", "", key="gl_base")
     try:
         base, scen = _rate(base_txt), _rate(scen_txt)
     except ValueError:
         st.error("환율은 정수 숫자로 입력하세요. 계산하지 않았습니다.")
         return
-    fx = calc.fx_effect(info["shipment"]["revenue_eur"], base, scen)
-    if fx["status"] != "ok":
-        st.error(f"계산하지 않았습니다: 기준·시나리오 환율은 비어 있지 않고 0보다 커야 합니다. ({fx['reason']})")
+    r = calc.shipment_fx(conn, SID, scen, base_rate=base)
+    if r["status"] != "ok":
+        st.error(f"계산하지 않았습니다: 기준·시나리오 환율은 비어 있지 않고 0보다 커야 합니다. ({r['reason']})")
         return
-    f = fx["data"]
-    chosen = next((a for a in cmp_["alternates"] if a["chosen"]), None)
-    freight = chosen["extra_freight_krw"] if chosen else 0
-    eur = info["shipment"]["revenue_eur"]
-    st.markdown('<div class="gl-kpis">' + "".join([
-        kpi(f"기준 환율 {base:,}원/EUR 환산", won(f["base_krw"]), f"EUR {eur:,} 매출"),
-        kpi(f"시나리오 환율 {scen:,}원/EUR 환산", won(f["scenario_krw"]), f"EUR {eur:,} 매출"),
-    ]) + "</div>", unsafe_allow_html=True)
+    f = r["data"]
+    eur, conf = f["eur_amount"], f["confirmed_rate"]
+    cards = [kpi(f"확정 환율 {conf:,.10g}원/EUR 환산", won(f["confirmed_krw"]), f"EUR {eur:,} 매출 · 확정값 기준일 {f['base_date']}")]
+    if f["base_is_assumption"]:
+        cards.append(kpi(f"가정 기준 환율 {base:,}원/EUR 환산", won(f["base_krw"]), f"EUR {eur:,} 매출 · 가정"))
+    cards.append(kpi(f"시나리오 환율 {scen:,}원/EUR 환산 (가정)", won(f["scenario_krw"]), f"EUR {eur:,} 매출"))
+    st.markdown('<div class="gl-kpis">' + "".join(cards) + "</div>", unsafe_allow_html=True)
+    basis = "가정 기준 환율" if f["base_is_assumption"] else "확정 환율"
     st.table(pd.DataFrame([
-        {"항목": "① 환율 효과 (환산 차이, 매출 EUR 기준)", "금액": won(f["effect_krw"], sign=True),
-         "성격": "환율이 바뀌어서 생긴 차이"},
-        {"항목": "② 대체편 추가 운임 (운송편 변경 비용)", "금액": won(freight), "성격": "운송편을 바꿔서 쓴 비용"},
+        {"항목": "① 환율 효과 (환산 차이, 매출 EUR 기준)", "금액": won(f["fx_effect_krw"], sign=True),
+         "성격": f"환율이 바뀌어서 생긴 차이 (기준: {basis})"},
+        {"항목": "② 대체편 추가 운임 (운송편 변경 비용)", "금액": won(f["freight_change_cost_krw"]), "성격": "운송편을 바꿔서 쓴 비용"},
     ]).set_index("항목"))
     st.caption("①과 ②는 원인이 달라 합치지 않고 따로 봅니다. 확정 환율과 마감 손익은 이 입력으로 바뀌지 않습니다.")
 
@@ -142,17 +138,16 @@ def _quote_block() -> None:
     e, f = st.columns(2)
     fixed = e.number_input("월 고정비 (원)", 0, 10_000_000_000, 1_000_000, 100_000, key="q_f")
     margin = f.number_input("목표 이익률 (%, 0 이상 100 미만 정수)", -100, 300, 20, 1, key="q_m")
-    cost = ship_n * ship_p + store_n * store_p + fixed
-    r = calc.quote_price(cost, margin)
+    r = calc.quote_estimate(int(ship_n), int(ship_p), int(store_n), int(store_p), int(fixed), int(margin))
     if r["status"] != "ok":
         st.error("계산하지 않았습니다: 목표 이익률은 0% 이상 100% 미만, 예상 원가는 0원보다 커야 합니다. "
                  "입력을 고치면 다시 계산합니다.")
         return
-    price = r["data"]["price_krw"]
+    q = r["data"]
     st.markdown('<div class="gl-kpis">' + "".join([
-        kpi("예상 원가", man(cost), won(cost)),
-        kpi("제안가", man(price), won(price)),
-        kpi("예상 이익", man(price - cost), won(price - cost)),
+        kpi("예상 원가", man(q["cost_krw"]), won(q["cost_krw"])),
+        kpi("제안가", man(q["price_krw"]), won(q["price_krw"])),
+        kpi("예상 이익", man(q["profit_krw"]), won(q["profit_krw"])),
     ]) + "</div>", unsafe_allow_html=True)
     st.caption("제안가 = 원 단위 올림[예상 원가 ÷ (1 − 목표 이익률)]. 목표 이익률은 제안가 대비 이익 비율입니다.")
 
@@ -191,13 +186,12 @@ def render_global(conn) -> None:
     else:
         info, delay, cmp_ = (r["data"] for r in rs)
         s = info["shipment"]
-        chosen = next((a for a in cmp_["alternates"] if a["chosen"]), None)
         late = delay["is_late"]
         st.caption(f"운송 {s['shipment_id']} · 인코텀즈 {s['incoterm']} · 모든 값은 가상입니다.")
         st.markdown('<div class="kpis">' + "".join([
             kpi("출발 지연", f"{delay['dep_delay_days']}일", "계획 대비 실제 출발", bool(delay["dep_delay_days"])),
             kpi("원 운송편 납기", f"{delay['late_days']}일 초과" if late else "이내", "출발 지연을 반영한 예상 도착", late),
-            kpi("대체편 추가 운임", won(chosen["extra_freight_krw"]) if chosen else "—", "선택한 대체편 기준"),
+            kpi("대체편 추가 운임", won(cmp_["chosen_extra_freight_krw"]) if any(a["chosen"] for a in cmp_["alternates"]) else "—", "선택한 대체편 기준"),
         ]) + "</div>", unsafe_allow_html=True)
         with t_ship:
             st.markdown("**1. 일정과 지연 판정**")
@@ -210,7 +204,7 @@ def render_global(conn) -> None:
                          hide_index=True, width="stretch")
         with t_cost:
             st.markdown("**4. 비용·정산: 환율 효과와 추가 운임**")
-            _fx_block(conn, info, cmp_)
+            _fx_block(conn)
             with st.expander("5. 가정값 (화면의 날짜·운임·통지 시각은 모두 가정)"):
                 st.table(pd.DataFrame([{"항목": a["item"], "가정값": a["value"], "근거": a["basis"]}
                                        for a in info["assumptions"]]).set_index("항목"))

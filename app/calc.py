@@ -48,8 +48,8 @@ def get_month_summary(conn: sqlite3.Connection, month: str,
     """월 요약. month="YYYY-MM", center/customer=None 이면 전체.
 
     data: {revenue, opex, operating_profit, margin, cost: {labor, transport, other},
-           mom: {prev_profit, profit_change, revenue_change},
-           on_time: {on_time, total, rate}, customers: [{customer, revenue, opex, profit}]}
+           mom: {prev_profit, profit_change, revenue_change, opex_change},
+           on_time: {on_time, total, rate, target_rate, meets_target}, customers: [{customer, revenue, opex, profit}]}
     필터 범위에 자료가 없으면 no_data (예: 10월 + 센터 C).
     값을 못 구하는 항목(분모 0 등)은 0 이 아니라 None 이다(화면이 '자료 없음'으로 표시).
     """
@@ -70,14 +70,18 @@ def get_month_summary(conn: sqlite3.Connection, month: str,
         if val:
             q, args = q + f" AND {col}=?", args + [val]
     o = conn.execute(q, args).fetchone()
+    from app import delay  # 지연 import: 순환 참조 방지. 목표 정시율은 delay 의 상수 하나만 따른다
     return ok({
         "revenue": cur["revenue"], "opex": cur["opex"], "operating_profit": profit,
         "margin": profit / cur["revenue"] if cur["revenue"] > 0 else None,
         "cost": cur["cost"],
         "mom": {"available": prev is not None, "prev_profit": prev_profit,
                 "profit_change": _change(profit, prev_profit) if prev else None,
-                "revenue_change": _change(cur["revenue"], prev["revenue"]) if prev else None},
-        "on_time": {"on_time": o["o"], "total": o["t"], "rate": o["o"] / o["t"] if o["t"] else None},
+                "revenue_change": _change(cur["revenue"], prev["revenue"]) if prev else None,
+                "opex_change": _change(cur["opex"], prev["opex"]) if prev else None},
+        "on_time": {"on_time": o["o"], "total": o["t"], "rate": o["o"] / o["t"] if o["t"] else None,
+                    "target_rate": delay.target_rate(),
+                    "meets_target": delay.meets_target(o["o"], o["t"]) if o["t"] else None},
         "customers": cur["customers"],
     })
 
@@ -123,7 +127,7 @@ def _change(cur, prev):
 def get_center_delay(conn: sqlite3.Connection, month: str, center: str) -> dict:
     """센터 지연 현황.
 
-    data: {total, on_time, delay_count, on_time_rate, target_rate, target_on_time, gap_to_target,
+    data: {total, on_time, delay_count, on_time_rate, target_rate, target_on_time, gap_to_target, meets_target,
            causes: [{cause, count}]}  # causes 합계 == delay_count
     """
     from app import delay  # 지연 import: 순환 참조 방지(구현은 delay.py)
@@ -134,7 +138,8 @@ def compare_scenarios(conn: sqlite3.Connection, month: str, center: str,
                       scenarios: list[dict]) -> dict:
     """개선안 비교. scenarios=[{name, extra_on_time, monthly_cost_krw}]. DB 는 변경하지 않는다.
 
-    data: {target_rate, results: [{name, projected_on_time, projected_rate, meets_target,
+    data: {target_rate, baseline: {on_time, rate, meets_target, shortfall},
+           results: [{name, extra_on_time, projected_on_time, projected_rate, meets_target,
            shortfall, monthly_cost_krw, cost_per_order_krw}]}
     """
     from app import scenarios as _scenarios  # 지연 import: 순환 참조 방지, 인자명 scenarios 와 충돌 방지
@@ -198,3 +203,31 @@ def quote_price(cost_krw: int, margin_pct: int) -> dict:
     if cost_krw <= 0 or not 0 <= margin_pct < 100:
         return invalid("원가는 양수, 목표 마진은 0 이상 100 미만이어야 한다")
     return ok({"price_krw": -(-cost_krw * 100 // (100 - margin_pct))})  # 정수 올림나눗셈
+
+
+# --- 글로벌 운송·견적 창구: 구현은 global_ship.py, 화면은 여기 반환값만 렌더한다 ---------------
+
+def on_time_target() -> dict:
+    """목표 정시 출고율의 단일 기준(delay.TARGET_RATE_PCT). data: {target_rate}."""
+    from app import delay
+    return ok({"target_rate": delay.target_rate()})
+
+
+def shipment_fx(conn: sqlite3.Connection, shipment_id: str, scenario_rate, base_rate=None,
+                amount_kind: str = "revenue") -> dict:
+    """글로벌 운송의 환율 효과와 선택한 대체편 추가 운임(별도 항목). base_rate=None 이면 확정 환율(fx_snapshot) 그대로,
+    값을 주면 그 값을 '가정'으로 보고 base_is_assumption=True. data 는 global_ship.fx_split 참고."""
+    from app import global_ship
+    return global_ship.fx_split(conn, shipment_id, scenario_rate, amount_kind, base_rate)
+
+
+def shipment_alternatives(conn: sqlite3.Connection, shipment_id: str) -> dict:
+    """원 운송편 대 대체편. data.chosen_extra_freight_krw = 선택한 대체편 추가 운임."""
+    from app import global_ship
+    return global_ship.compare_alternatives(conn, shipment_id)
+
+
+def quote_estimate(ship_n: int, ship_price: int, store_n: int, store_price: int, fixed_krw: int, margin_pct: int) -> dict:
+    """견적: 원가 = 출고수×단가 + 보관량×단가 + 고정비, 제안가는 quote_price, 이익 = 제안가 − 원가. data: {cost_krw, price_krw, profit_krw}."""
+    from app import global_ship
+    return global_ship.quote_estimate(ship_n, ship_price, store_n, store_price, fixed_krw, margin_pct)

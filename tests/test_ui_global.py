@@ -54,7 +54,7 @@ def test_fx_and_freight_are_separate_rows():
 
 
 def test_fx_bad_input_blocked():
-    for base in ("", "0", "-5"):
+    for base in ("0", "-5"):  # 빈 값은 이제 확정 환율 사용
         a = run()
         ti(a, "gl_base").set_value(base).run()
         assert not a.exception and any("계산하지 않았습니다" in e.value for e in a.error)

@@ -16,7 +16,6 @@ MONTHS = [f"2026-{m:02d}" for m in range(6, 12)]
 DEFAULT_MONTH, ALL = "2026-11", "전체"
 CENTERS, CUSTOMERS = ["A", "B", "C"], ["A", "B", "C", "D"]
 CENTER_NAMES = {"A": "수도권 A", "B": "중부권 B", "C": "영남권 C"}
-TARGET = 0.97  # 정시 출고율 목표(기획서). 비교만 하고 비율은 calc 가 준다.
 COST_LABELS = {"labor": "인건비", "transport": "운송비", "other": "기타"}
 NO_DATA = "자료 없음"
 PERSIST = ("month", "center", "customer", "delay_center")  # 페이지를 옮겨도 남겨 둘 상태 키
@@ -62,6 +61,11 @@ def fm(krw) -> str:
 
 def pct(x) -> str:
     return NO_DATA if x is None else f"{x * 100:.1f}%"
+
+
+def tgt(rate) -> str:
+    """목표 비율 표시(0.97 -> '97%', 0.975 -> '97.5%'). 값은 calc 가 준 target_rate."""
+    return f"{rate * 100:g}%"
 
 
 def signed_pct(x) -> str:
@@ -157,7 +161,7 @@ def load_summary(conn):
 
 def kpi_cards(d, prev, only=None) -> None:
     ot = d["on_time"]["rate"]
-    ot_miss = ot is not None and ot < TARGET
+    ot_miss = ot is not None and not d["on_time"]["meets_target"]
     profit_neg = d["operating_profit"] < 0
     mom = d["mom"]
 
@@ -171,7 +175,7 @@ def kpi_cards(d, prev, only=None) -> None:
                        profit_neg, "▼ 적자" if profit_neg else ""),
         "margin": card("영업이익률", pct(d["margin"]), pv(lambda p: pct(p["margin"]))),
         "ontime": card("정시 출고율", pct(ot),
-                       f"{d['on_time']['on_time']:,}/{d['on_time']['total']:,} · 목표 97.0%" if ot is not None else "정시 자료 없음",
+                       f"{d['on_time']['on_time']:,}/{d['on_time']['total']:,} · 목표 {pct(d['on_time']['target_rate'])}" if ot is not None else "정시 자료 없음",
                        ot_miss, "▼ 목표 미달" if ot_miss else ("✔ 목표 충족" if ot is not None else "")),
     }
     card_row([cards[k] for k in (only or cards)])

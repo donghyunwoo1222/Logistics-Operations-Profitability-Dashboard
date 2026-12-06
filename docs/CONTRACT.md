@@ -1,11 +1,11 @@
 # 화면 ↔ 계산 계층 계약 (CONTRACT)
 
-**상태:** Draft · **개정:** 1 · 구현 스텁: `app/calc.py` · 합격 조건: `docs/AC.md`
+**상태:** Draft · **개정:** 2 · 구현 스텁: `app/calc.py` · 합격 조건: `docs/AC.md`
 이 문서만 보고 화면 담당과 계산 담당이 따로 작업할 수 있어야 한다. PLAN.md 7절의 "계약 함수(제안)"를 확정한 것이다.
 
 ## 1. 규칙
 
-1. **계산식 복제 금지.** 화면·리포트는 `app.calc` 함수의 반환값만 렌더한다. 이익, 이익률, 정시율, 증감률, 절감액, 견적, 환율 효과를 화면 코드에서 다시 계산하지 않는다. 필요한 값이 없으면 화면에서 만들지 말고 calc 에 추가를 요청한다.
+1. **계산식 복제 금지.** 화면·리포트는 `app.calc` 함수의 반환값만 렌더한다. 이익, 이익률, 정시율, 증감률, 절감액, 견적, 환율 효과를 화면 코드에서 다시 계산하지 않는다. 필요한 값이 없으면 화면에서 만들지 말고 calc 에 추가를 요청한다. 목표 정시율(97%)·충족 여부·운영비 증감·개선 건수·확정 환율·선택한 대체편 운임·견적 원가/이익 같은 **업무 판단 값도 calc 가 필드로 준다**(목표는 `app/delay.py` 의 `TARGET_RATE_PCT` 한 곳). 화면·리포트는 상수나 비교식을 따로 두지 않는다.
 2. **스키마 비의존.** 함수는 `conn`(`sqlite3.Connection`)과 필터 값만 받는다. 테이블·컬럼명은 calc 내부에서만 쓰며 화면은 알지 못한다. 스키마가 바뀌어도 이 문서의 시그니처는 바뀌지 않는다.
 3. **'자료 없음'은 명시 상태로 반환한다.** 필터 범위에 자료가 없으면 `None`, 0, 빈 dict 가 아니라 `status = "no_data"`와 `reason` 을 반환하고, 화면은 `reason` 을 근거로 '자료 없음' 문구를 보여준다. 0은 "자료가 있고 값이 0"이라는 뜻이다.
 4. **입력 위반은 예외가 아니라 `status = "invalid"`.** 화면은 `reason` 을 사용자 문구로 보여주고 기존 표시를 유지한다. 예외는 프로그래밍 오류(타입 오류 등)에만 쓴다.
@@ -48,8 +48,8 @@
 data = {
   "revenue": int, "opex": int, "operating_profit": int, "margin": float,
   "cost": {"labor": int, "transport": int, "other": int},
-  "mom": {"available": bool, "prev_profit": int, "profit_change": float, "revenue_change": float},
-  "on_time": {"on_time": int, "total": int, "rate": float},
+  "mom": {"available": bool, "prev_profit": int, "profit_change": float, "revenue_change": float, "opex_change": float},
+  "on_time": {"on_time": int, "total": int, "rate": float, "target_rate": 0.97, "meets_target": bool},  # 합계 0 이면 rate·meets_target 은 None
   "customers": [{"customer": "C", "revenue": int, "opex": int, "profit": int}],
 }
 ```
@@ -64,6 +64,7 @@ data = {
 data = {
   "total": int, "on_time": int, "delay_count": int, "on_time_rate": float,
   "target_rate": 0.97, "target_on_time": int, "gap_to_target": int,   # 목표 달성에 더 필요한 정시 건수
+  "meets_target": bool,                                                # 정시 건수 ≥ 목표 정시 건수(반올림 전 정수 비교)
   "causes": [{"cause": "picking_wait", "count": int}, ...],            # 합계 == delay_count
 }
 ```
@@ -75,8 +76,10 @@ data = {
 입력 `scenarios = [{"name": "A", "extra_on_time": 450, "monthly_cost_krw": 3_600_000}, ...]`.
 
 ```python
-data = {"target_rate": 0.97, "results": [
-  {"name": "A", "projected_on_time": 6335, "projected_rate": 0.975, "meets_target": True,
+data = {"target_rate": 0.97,
+  "baseline": {"on_time": int, "rate": float, "meets_target": bool, "shortfall": int},   # 기준 행. 이미 목표를 넘으면 meets_target=True
+  "results": [
+  {"name": "A", "extra_on_time": 450, "projected_on_time": 6335, "projected_rate": 0.975, "meets_target": True,
    "shortfall": 0, "monthly_cost_krw": 3600000, "cost_per_order_krw": 8000},
 ]}
 ```
@@ -126,7 +129,16 @@ severity({"cause": str, "delay_minutes": int, "customer_sla": str, "financial_kr
       -> {"axes": {"financial": level, "customer": level, "time": level}, "level": max(axes)}
 ```
 
-`level` 은 `"low" < "medium" < "high" < "critical"`. 축별 구간 기준은 AX-3 이슈에서 정한다(AC.md 가정 A4). 원인을 알 수 없으면 `unknown` 을 반환하며 임의 원인을 붙이지 않는다.
+실제 반환: `level`·`axes` 값은 **정수 1~5**(1 경미 · 2 보통 · 3 주의 · 4 중대 · 5 치명)이고 `level = max(axes)`. `data` 에는 `label`(`low`·`moderate`·`significant`·`major`·`critical`)과 `label_ko`, `drivers`(최고값 축), `escalation_to` 도 있다. 구간 기준은 `docs/DELAY_RULES.md` 3절(AC.md 가정 A4는 구조만 합의했고 값은 AX-3 구현에서 정함). 원인을 알 수 없으면 `unknown` 을 반환하며 임의 원인을 붙이지 않는다.
+
+### 4.9 글로벌 운송·견적 창구
+
+화면(`app/ui_global.py`)은 아래 반환값만 렌더한다. 구현은 `app/global_ship.py`, 창구는 `app/calc.py`.
+
+- `shipment_fx(conn, shipment_id, scenario_rate, base_rate=None, amount_kind="revenue")` → `confirmed_rate`(fx_snapshot 그대로, 예 1500.4), `confirmed_krw`, `base_rate`, `base_is_assumption`(`base_rate` 를 직접 준 경우 True: 화면은 '가정'으로 따로 표시), `base_krw`, `scenario_krw`, `fx_effect_krw`, `freight_change_cost_krw`(선택한 대체편 추가 운임), `net_profit_impact_krw`. 환율 효과와 운임은 별도 항목이다.
+- `shipment_alternatives(conn, shipment_id)` → 대체편 목록과 `chosen_extra_freight_krw`.
+- `quote_estimate(ship_n, ship_price, store_n, store_price, fixed_krw, margin_pct)` → `cost_krw`, `price_krw`, `profit_krw`(제안가 − 원가). 입력이 음수·비정수이거나 마진 범위 밖이면 `invalid`.
+- `on_time_target()` → `target_rate`(목표 정시율 단일 기준).
 
 ## 5. 변경 규칙
 
