@@ -136,3 +136,60 @@ CREATE TRIGGER IF NOT EXISTS audit_log_no_update BEFORE UPDATE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log: 추가 전용(수정 불가)'); END;
 CREATE TRIGGER IF NOT EXISTS audit_log_no_delete BEFORE DELETE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log: 추가 전용(삭제 불가)'); END;
+
+-- ===== 글로벌 가상 운송 1건(이슈 #24, #25). 전부 가상이며 날짜·운임·통지 시각은 '가정값'(global_assumption 참조). =====
+-- 확정값(확정 환율 fx_snapshot, 마감 손익 monthly_ledger)과 시나리오는 분리한다: 시나리오는 저장하지 않고 조회 시 계산만 한다.
+CREATE TABLE IF NOT EXISTS shipment (
+  shipment_id   TEXT PRIMARY KEY,
+  origin        TEXT NOT NULL,
+  destination   TEXT NOT NULL,
+  partner_id    TEXT NOT NULL REFERENCES partner(partner_id),
+  incoterm      TEXT NOT NULL CHECK (incoterm IN ('EXW','FCA','CPT','CIP','DAP','DPU','DDP','FAS','FOB','CFR','CIF')),
+  planned_dep   TEXT NOT NULL,
+  actual_dep    TEXT NOT NULL,
+  planned_arr   TEXT NOT NULL,
+  actual_arr    TEXT,
+  due_date      TEXT NOT NULL,
+  delay_reason  TEXT,
+  revenue_eur   INTEGER NOT NULL CHECK (revenue_eur > 0),
+  revenue_fx_id INTEGER REFERENCES fx_snapshot(fx_id),   -- 매출을 확정한 환율 스냅샷(확정값)
+  CHECK (planned_dep < planned_arr),
+  CHECK (actual_arr IS NULL OR actual_dep <= actual_arr)
+);
+
+-- 운송편: 원 운송편(original)과 대체 후보(alternate). dep/arr 는 그 편의 예정 일자. chosen=1 이 실제로 쓰기로 한 편.
+CREATE TABLE IF NOT EXISTS shipment_leg (
+  leg_id      TEXT PRIMARY KEY,
+  shipment_id TEXT NOT NULL REFERENCES shipment(shipment_id),
+  role        TEXT NOT NULL CHECK (role IN ('original','alternate')),
+  partner_id  TEXT NOT NULL REFERENCES partner(partner_id),
+  mode        TEXT NOT NULL CHECK (mode IN ('air','sea','express')),
+  dep_date    TEXT NOT NULL,
+  arr_date    TEXT NOT NULL,
+  chosen      INTEGER NOT NULL DEFAULT 0 CHECK (chosen IN (0,1)),
+  CHECK (dep_date < arr_date)
+);
+
+-- 대체편 추가 운임: 환율 효과와 합치지 않으려고 별도 행(KRW 정수)으로 둔다.
+CREATE TABLE IF NOT EXISTS extra_freight (
+  extra_id    INTEGER PRIMARY KEY,
+  shipment_id TEXT NOT NULL REFERENCES shipment(shipment_id),
+  leg_id      TEXT NOT NULL REFERENCES shipment_leg(leg_id),
+  description TEXT NOT NULL,
+  amount_krw  INTEGER NOT NULL CHECK (amount_krw > 0)
+);
+
+CREATE TABLE IF NOT EXISTS notification (
+  notice_id   INTEGER PRIMARY KEY,
+  shipment_id TEXT NOT NULL REFERENCES shipment(shipment_id),
+  sent_ts     TEXT NOT NULL,
+  channel     TEXT NOT NULL CHECK (channel IN ('email','phone','portal')),
+  content     TEXT NOT NULL
+);
+
+-- 기획서에 없어 내가 정한 값 목록(화면에 '가정값'으로 표시하는 용도).
+CREATE TABLE IF NOT EXISTS global_assumption (
+  item  TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  basis TEXT NOT NULL
+);
