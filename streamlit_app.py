@@ -8,7 +8,7 @@ import sqlite3
 import pandas as pd
 import streamlit as st
 
-from app import calc, db, seed, ui_center, ui_effect, ui_global, ui_monthly
+from app import calc, db, seed, ui_center, ui_effect, ui_global, ui_monthly, ui_settlement
 
 MONTHS = [f"2026-{m:02d}" for m in range(6, 12)]
 DEFAULT_MONTH, ALL = "2026-11", "전체"
@@ -210,7 +210,8 @@ with sim:
             st.session_state.setdefault(n, 0)
             st.session_state.setdefault(s, 0)
             a, b = st.columns([1, 2])
-            a.number_input(f"{label} 절감률(%)", 0, 20, step=1, key=n, on_change=sync, args=(n, s))
+            a.number_input(f"{label} 절감률(%)", 0, 20, step=1, key=n, on_change=sync, args=(n, s),
+                           help="0~20 사이 정수만 입력할 수 있습니다. 범위를 벗어나면 이전 값이 유지됩니다.")
             b.slider(f"{label} {fm(cost[k])}백만원", 0, 20, key=s, on_change=sync, args=(s, n))
             rates[k] = st.session_state[n]
         base = {"revenue": d["revenue"], "operating_profit": d["operating_profit"], **cost}
@@ -242,10 +243,12 @@ else:
 # --- 7. 확장 화면: 글로벌 운송(#26~28) · 자동화 효과(#31) · 월간 보고서(#29) -------------------
 st.divider()
 st.subheader("확장 화면")
-t_global, t_effect, t_monthly = st.tabs(["글로벌 운송", "자동화 효과", "월간 보고서"])
+t_global, t_effect, t_monthly, t_settle = st.tabs(["글로벌 운송", "자동화 효과", "월간 보고서", "정산 대조"])
 with t_global:
     ui_global.render_global(conn)
 with t_effect:
     ui_effect.render_effect(conn)
 with t_monthly:
     ui_monthly.render_monthly(conn)
+with t_settle:
+    ui_settlement.render_settlement(conn)
