@@ -187,3 +187,41 @@ def test_cli_default_eval_runs_offline(capsys):
 def test_cli_live_without_app_llm_prints_clear_message(capsys):
     assert doc_extract.main(["eval", "--live"]) == 1
     assert "app.llm" in capsys.readouterr().out
+
+
+# --- 엉망 샘플(규칙이 모르는 표기를 일부러 넣은 20세트) ---
+def test_messy_corpus_is_deterministic_and_surfaces_are_in_the_text():
+    a, b = doc_corpus.build_messy_corpus(), doc_corpus.build_messy_corpus()
+    assert a == b and len(a) == 20
+    for s in a:
+        for k in doc_corpus.KINDS:
+            assert all(q in s["texts"][k] for q in s["surface"][k].values())
+
+
+def test_messy_regex_is_never_wrong_but_misses_most_and_fake_llm_fills_all():
+    corpus = doc_corpus.build_messy_corpus()
+    rx = doc_extract.evaluate(corpus)
+    assert rx["by_method"]["regex"]["correct"] == rx["by_method"]["regex"]["n"]  # 읽은 건 모두 정답(틀린 통과 없음)
+    assert rx["field_accuracy"] < 0.5 and rx["detected"] == 0 and rx["false_positives"] == rx["clean_sets"]
+    ai = doc_extract.evaluate(corpus, complete=doc_corpus.make_oracle(corpus))
+    assert ai["field_accuracy"] == 1 and ai["detected"] == ai["planted"] and ai["false_positives"] == 0
+    assert ai["llm_calls"] <= 60
+
+
+def test_cli_messy_eval_runs_offline(capsys):
+    assert doc_extract.main(["eval", "--messy"]) == 0
+    assert "엉망 샘플" in capsys.readouterr().out
+
+
+def test_evaluate_detail_lists_missed_fields():
+    rows = []
+    r = doc_extract.evaluate(doc_corpus.build_messy_corpus(), detail=rows)
+    assert len(rows) == r["fields"] - r["correct"] > 0 and "[missing]" in rows[0]
+
+
+def test_prompt_explains_gross_weight_and_shipped_qty_only_for_those_fields():
+    seen = []
+    doc_extract.extract_document("packing", "Goods: x\nG.W.: 10 kg\nN.W.: 9 kg\n",
+                                 complete=lambda s, u, max_tokens=0, json_mode=False: seen.append(u) or "{}")
+    assert "weight_kg (number as written (no unit); GROSS weight" in seen[0]
+    assert re.findall(r"^- (\w+) \(", seen[0], re.M) == ["item", "qty", "weight_kg", "packages"]

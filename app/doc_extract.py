@@ -111,8 +111,14 @@ def _validate(f: str, item, text: str):
     return s, quote
 
 
+# 필드 이름만으로는 어느 값인지 모호한 것만 설명한다(doccheck 가 비교하는 값과 같은 뜻). 실제 LLM 측정에서 이 둘이 null 로 돌아왔다.
+FIELD_HELP = {"weight_kg": "GROSS weight, not net weight; abbreviations such as G.W. mean gross",
+              "qty": "number of pieces or units (booked, packed or shipped all count); only if an ordered quantity "
+                     "and a shipped quantity both appear, use the shipped one"}
+
+
 def _prompt(kind: str, need: list[str], text: str) -> str:
-    rows = "\n".join(f"- {f} ({TYPE_HELP[TYPES[f]]})" for f in need)
+    rows = "\n".join(f"- {f} ({TYPE_HELP[TYPES[f]]}{'; ' + FIELD_HELP[f] if f in FIELD_HELP else ''})" for f in need)
     return f"Document kind: {kind}\nRequested fields:\n{rows}\n---DOCUMENT---\n{text}\n---END---"
 
 
@@ -187,8 +193,9 @@ def _same(f: str, got, want) -> bool:
     return got is not None and _key(f, got) == _key(f, want)
 
 
-def evaluate(corpus: list[dict], *, complete=None) -> dict:
-    """필드 단위 정확도(정확 일치), 방법별 건수, doccheck 판정 일치, 심은 오류 탐지, LLM 호출 수."""
+def evaluate(corpus: list[dict], *, complete=None, detail: list | None = None) -> dict:
+    """필드 단위 정확도(정확 일치), 방법별 건수, doccheck 판정 일치, 심은 오류 탐지, LLM 호출 수.
+    detail 리스트를 주면 틀리거나 못 읽은 필드를 한 줄씩 담는다(가상 서류라 값을 그대로 적는다)."""
     m = {k: {"n": 0, "correct": 0} for k in ("regex", "llm", "missing")}
     agree = detected = planted = false_pos = calls = 0
     for s in corpus:
@@ -197,7 +204,11 @@ def evaluate(corpus: list[dict], *, complete=None) -> dict:
         for kind, ex in r["extraction"].items():
             for f, method in ex["method"].items():
                 m[method]["n"] += 1
-                m[method]["correct"] += _same(f, ex["fields"][f], s["truth"][kind][f])
+                ok = _same(f, ex["fields"][f], s["truth"][kind][f])
+                m[method]["correct"] += ok
+                if detail is not None and not ok:
+                    detail.append(f"{s['id']} {kind}.{f} [{method}] 읽은 값={ex['fields'][f]!r} 정답={s['truth'][kind][f]!r}"
+                                  f" 사유={ex['reason'].get(f, '-')}")
         agree += r["verdict"] == s["expected_verdict"]
         items = [x["item"] for x in r["check"]["data"]["findings"]] if r["check"]["status"] == "ok" else []
         if s["planted"]:
@@ -225,19 +236,23 @@ def main(argv: list[str] | None = None) -> int:
     from app import doc_corpus
     argv = sys.argv[1:] if argv is None else argv
     if not argv or argv[0] != "eval":
-        print("사용법: python -m app.doc_extract eval [--live]")
+        print("사용법: python -m app.doc_extract eval [--messy] [--live [--detail]]")
         return 2
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    corpus = doc_corpus.build_corpus()
-    print("가상 합성 서류로 잰 값이다. 우리 생성기의 난이도를 재는 것이지 실제 송장 정확도가 아니다.")
+    messy = "--messy" in argv  # 규칙이 모르는 라벨·한글 문장·주문/선적 수량 혼재(20세트, 서류 60장, LLM 최대 60회)
+    corpus = doc_corpus.build_messy_corpus() if messy else doc_corpus.build_corpus()
+    print("가상 합성 서류로 잰 값이다. 우리 생성기의 난이도를 재는 것이지 실제 송장 정확도가 아니다."
+          + (" (엉망 샘플: 규칙이 모르는 표기를 일부러 넣었다)" if messy else ""))
     if "--live" in argv:
         try:
             from app import llm  # 소유자 전용. 없으면 안내만 하고 끝낸다
         except ImportError:
             print("app.llm 이 아직 없어 --live 를 실행할 수 없다. 다른 세션의 PR 병합 뒤에 다시 실행하라.")
             return 1
-        _show("실제 LLM", evaluate(corpus, complete=llm.complete))
+        rows: list = [] if "--detail" in argv else None
+        _show("실제 LLM", evaluate(corpus, complete=llm.complete, detail=rows))
+        print("\n".join(rows or []))
         return 0
     _show("정규식만", evaluate(corpus))
     _show("가짜 LLM(정답표 오라클)", evaluate(corpus, complete=doc_corpus.make_oracle(corpus)))
