@@ -14,12 +14,14 @@ STATE = {"delay": {"delay_center": "C"}}
 
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
-    for k in ("LLM_ENABLED", "OPENAI_API_KEY", "LLM_MODEL", "APP_PASSWORD"):
+    for k in ("LLM_ENABLED", "OPENAI_API_KEY", "LLM_MODEL", "APP_PASSWORD", "AI_MAX_FAILS_PER_HOUR"):
         monkeypatch.delenv(k, raising=False)
     llm.reset_usage()
+    ai_gate.reset_global_fails()
     yield
     llm.set_backend(None)
     llm.reset_usage()
+    ai_gate.reset_global_fails()
 
 
 def _on(monkeypatch, fake, password=PW):
@@ -88,6 +90,55 @@ def test_correct_password_unlocks_and_shows_model(monkeypatch):
     assert not any(PW in str(v) for v in a.session_state.to_dict().values())  # 입력값을 남기지 않는다
     goto(a, "global_ship")
     assert not btn(a, "AI로 애매한 항목 읽기").disabled
+
+
+# --- 프로세스 전체 틀린 시도 한도(새 세션을 열어도 피할 수 없다) -------------------------
+
+class FakeClock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_fresh_sessions_exhaust_global_limit(monkeypatch):
+    _on(monkeypatch, _never)
+    monkeypatch.setenv("AI_MAX_FAILS_PER_HOUR", "3")
+    for i in range(1, 4):  # 세션마다 한 번씩만 틀려도 전체 한도는 쌓인다
+        a = unlock(app_at("overview"), "wrong")
+        assert ("남은 시도 4번" in side(a)) is (i < 3) and (ai_gate.TRY_LATER in side(a)) is (i == 3)
+    fresh = app_at("overview")
+    assert ai_gate.TRY_LATER in side(fresh) and not fresh.sidebar.text_input
+    assert "상태: 잠김" in side(fresh)
+    assert all(isinstance(t, float) for t in ai_gate._global_fails)  # 시각만 남고 입력값은 없다
+
+
+def test_right_password_refused_while_globally_locked_out(monkeypatch):
+    _on(monkeypatch, _never)
+    monkeypatch.setenv("AI_MAX_FAILS_PER_HOUR", "2")
+    waiting = app_at("overview")  # 입력칸이 이미 그려진 세션
+    for _ in range(2):
+        unlock(app_at("overview"), "wrong")
+    unlock(waiting, PW)
+    assert "상태: 잠김" in side(waiting) and ai_gate.TRY_LATER in side(waiting)
+    assert "_ai_unlocked" not in waiting.session_state
+    assert "_ai_fails" not in waiting.session_state  # 막힌 시도는 비교도, 세지도 않는다
+
+
+def test_global_window_expires_with_injected_clock(monkeypatch):
+    _on(monkeypatch, _never)
+    monkeypatch.setenv("AI_MAX_FAILS_PER_HOUR", "1")
+    clock = FakeClock()
+    monkeypatch.setattr(ai_gate, "_clock", clock)
+    unlock(app_at("overview"), "wrong")
+    assert ai_gate.global_locked()
+    clock.t += ai_gate.WINDOW_S - 1
+    assert ai_gate.global_locked()  # 아직 1시간이 안 지남
+    clock.t += 1
+    assert not ai_gate.global_locked()
+    a = unlock(app_at("overview"))
+    assert "상태: 사용 가능" in side(a)
 
 
 @pytest.mark.parametrize("page", PAGES)

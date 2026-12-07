@@ -9,7 +9,10 @@ from __future__ import annotations
 import functools
 import hmac
 import os
+import threading
+import time
 import uuid
+from collections import deque
 
 import streamlit as st
 
@@ -20,6 +23,15 @@ NOTE = "AI는 글을 읽고 문장을 다듬는 데만 쓰입니다. 판정·숫
 LABEL = {"off": "꺼짐", "locked": "잠김", "ready": "사용 가능"}
 REASON = {"off": "AI가 꺼져 있습니다(서버 설정).", "locked": "왼쪽 메뉴 'AI 보조(선택)'에서 비밀번호로 잠금을 풀어야 합니다."}
 _OK, _FAILS, _SID = "_ai_unlocked", "_ai_fails", "_ai_sid"
+
+# 세션 한도(MAX_TRIES)는 새 브라우저 세션을 열면 초기화된다. 그래서 프로세스 전체에서 최근 1시간 틀린 횟수도 센다.
+# shortcut: 프로세스 메모리 기준이라 서버 재시작·여러 인스턴스에서는 따로 센다. 더 필요하면 외부 저장소(예: Redis)로.
+DEFAULT_FAILS_PER_HOUR = 30
+TRY_LATER = "최근 틀린 시도가 너무 많아 잠금 해제를 잠시 막았습니다. 나중에 다시 시도하세요."
+WINDOW_S = 3600
+_glock = threading.Lock()
+_global_fails: deque[float] = deque()  # 틀린 시각만
+_clock = time.monotonic  # 테스트에서 바꿔 끼운다
 
 
 def _password() -> str:
@@ -42,16 +54,39 @@ def state() -> str:
     return "ready" if _password() and st.session_state.get(_OK) is True else "locked"
 
 
+def _max_fails_per_hour() -> int:
+    try:
+        return max(0, int(os.environ.get("AI_MAX_FAILS_PER_HOUR", DEFAULT_FAILS_PER_HOUR)))
+    except ValueError:
+        return DEFAULT_FAILS_PER_HOUR
+
+
+def global_locked() -> bool:
+    """프로세스 전체(모든 세션)에서 최근 1시간 틀린 횟수가 한도 이상이면 True. 새 세션을 열어도 피할 수 없다."""
+    with _glock:
+        now = _clock()
+        while _global_fails and now - _global_fails[0] >= WINDOW_S:
+            _global_fails.popleft()
+        return len(_global_fails) >= _max_fails_per_hour()
+
+
+def reset_global_fails() -> None:
+    with _glock:
+        _global_fails.clear()
+
+
 def unlock(entered: str) -> bool:
-    """맞으면 True. 비밀번호 미설정·시도 초과면 항상 False. entered 는 어디에도 남기지 않는다."""
+    """맞으면 True. 비밀번호 미설정·세션 시도 초과·전체 시도 초과면 맞는 값이어도 False. entered 는 어디에도 남기지 않는다."""
     s = st.session_state
     pw = _password()
-    if not pw or s.get(_FAILS, 0) >= MAX_TRIES:
+    if not pw or s.get(_FAILS, 0) >= MAX_TRIES or global_locked():
         return False
     if hmac.compare_digest(entered.encode(), pw.encode()):
         s[_OK] = True
         return True
     s[_FAILS] = s.get(_FAILS, 0) + 1
+    with _glock:
+        _global_fails.append(_clock())  # 시각만 남긴다(입력값·세션 정보 없음)
     return False
 
 
@@ -107,6 +142,9 @@ def sidebar_panel() -> None:
                 st.caption("AI를 쓰려면 운영자가 APP_PASSWORD를 설정해야 합니다. 그 전까지는 잠겨 있습니다.")
             elif fails >= MAX_TRIES:
                 st.caption(f"비밀번호를 {MAX_TRIES}번 틀려 이 세션에서는 더 시도할 수 없습니다.")
+            elif global_locked():
+                st.session_state.pop("_ai_msg", None)
+                st.caption(TRY_LATER)
             else:
                 key = f"_ai_pw_{fails}"
                 st.text_input("AI 비밀번호", type="password", key=key)
