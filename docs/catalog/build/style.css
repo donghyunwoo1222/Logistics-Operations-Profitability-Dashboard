@@ -43,3 +43,6 @@ p:has(> img) { break-after: avoid; }
 .limits { font-size: 9.5pt; line-height: 1.5; } .limits li { margin-bottom: 0.8mm; } h2 { margin-top: 6mm; }
 .page:first-of-type h2:first-child, .page > h2:first-child { margin-top: 0; }
 .limits { font-size: 10.5pt; line-height: 1.75; padding: 6mm 8mm 3mm; } .limits h2 { font-size: 19pt; } .limits li { margin-bottom: 2.5mm; }
+
+.page img[src*="shot_ai_unlock"] { width: 34%; }
+.page img[src*="shot_ai_doc_read"], .page img[src*="shot_ai_notice"], .page img[src*="shot_ai_report"] { width: 64%; }
