@@ -10,7 +10,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from app import calc, report
+from app import ai_gate, calc, report, wording
 from app import ui_common
 from app.delay import CAUSE_LABEL_KO
 from app.severity import process_center_delays
@@ -143,6 +143,11 @@ def render_center_detail(conn, month: str, center: str) -> None:
             oid = st.selectbox("주문", [i["order_id"] for i in notable], key=f"{k}_notice")
             it = next(i for i in notable if i["order_id"] == oid)
             st.code(it["notice"], language=None, wrap_lines=True)
+            polisher = ai_gate.wording_toggle("notice", key=f"{k}_ai_notice")
+            if polisher:
+                text, rep = wording.polish_with_report(it["notice"], wording.allowed_from_text(it["notice"]), polisher)
+                st.code(text, language=None, wrap_lines=True)
+                ai_gate.wording_caption(rep)
             if it["needs_review"]:
                 st.caption(f"확인 필요: {it['needs_review']}")
             st.caption("초안입니다. 자동 발송은 하지 않으며 보상·재발방지 약속과 고객 손익 언급은 넣지 않습니다.")

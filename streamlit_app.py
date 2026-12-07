@@ -5,6 +5,7 @@
 """
 import streamlit as st
 
+from app import ai_gate
 from app import ui_common as U
 
 st.set_page_config(page_title="물류 운영·손익 대시보드", layout="wide")
@@ -34,4 +35,5 @@ FILTERED = {"개요", "고객·센터 분석", "절감 시뮬레이터", "센터
 pg = st.navigation(PAGES)
 U.sidebar_filters(pg.title in FILTERED)
 st.sidebar.caption("가상 3PL 데이터 · 금액 단위 백만원")
+ai_gate.sidebar_panel()  # 모든 페이지 공통. 기본은 '꺼짐'
 pg.run()

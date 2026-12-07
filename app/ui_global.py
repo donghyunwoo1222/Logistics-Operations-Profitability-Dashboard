@@ -11,7 +11,7 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from app import calc, doccheck, global_ship, seed
+from app import ai_gate, calc, doc_corpus, doc_extract, doccheck, global_ship, llm, seed
 from app.ui_center import kpi
 
 SID = seed.GLOBAL_SHIPMENT_ID
@@ -163,14 +163,84 @@ def _doc_block() -> None:
         {"샘플": k, "판정": ("✔ 통과" if r["data"]["verdict"] == "통과" else "▲ 보류"),
          "불일치·누락": f"{len(r['data']['findings'])}건"} for k, r in results.items()]).set_index("샘플"))
     pick = st.selectbox("불일치 항목을 볼 샘플", list(SAMPLES), index=1, key="doc_pick")
-    fnd = results[pick]["data"]["findings"]
+    _findings(results[pick]["data"]["findings"])
+    st.caption("보류는 사람이 서류를 확인하기 전에는 넘기지 않는다는 뜻입니다.")
+
+
+def _findings(fnd: list) -> None:
     if not fnd:
         st.write("✔ 불일치·누락 없음. 통과입니다.")
     else:
         st.dataframe(pd.DataFrame([{"항목": x["item"], "송장 쪽 값": x["doc_a"], "대조 값": x["doc_b"],
                                     "심각도": x["severity"], "조치": x["action"]} for x in fnd]),
                      hide_index=True, width="stretch")
-    st.caption("보류는 사람이 서류를 확인하기 전에는 넘기지 않는다는 뜻입니다.")
+
+
+KIND_KO = {"invoice": "상업송장", "packing": "포장명세", "shipment": "선적 기록"}
+METHOD_KO = {"regex": "규칙", "llm": "AI", "missing": "없음"}
+
+
+@st.cache_data(show_spinner=False)
+def _text_samples() -> dict:
+    """doc_corpus 가상 서류 텍스트 중 정상 1세트와 심은 오류 1세트."""
+    c = doc_corpus.build_corpus()
+    return {"정상 세트": next(s for s in c if not s["planted"])["texts"],
+            "심어둔 오류 세트": next(s for s in c if s["planted"])["texts"]}
+
+
+def _read(texts: dict, use_ai: bool) -> dict:
+    """규칙만 또는 규칙+AI 로 읽고 doccheck 로 판정. AI 오류가 하나라도 나면 규칙만 결과로 되돌린다."""
+    if not use_ai:
+        return {"run": doc_extract.run_check(texts), "ai": False, "error": None}
+    errors, comp = [], ai_gate.complete_for_session()
+
+    def spy(*a, **kw):  # doc_extract 는 예외를 삼켜 '누락'으로 두므로, 사용자에게 알릴 사유만 따로 잡는다
+        try:
+            return comp(*a, **kw)
+        except Exception as e:
+            errors.append(str(e) if isinstance(e, llm.LLMError) else type(e).__name__)
+            raise
+    run = doc_extract.run_check(texts, complete=spy)
+    if errors:
+        return {"run": doc_extract.run_check(texts), "ai": False, "error": errors[0]}
+    return {"run": run, "ai": True, "error": None}
+
+
+def _text_block() -> None:
+    st.markdown('<div class="gl-virtual"><span class="badge">가상 서류</span>가상 데이터만 넣으세요. AI로 읽을 때는 보내기 전에 '
+                '이메일·전화·사업자번호·카드번호 모양을 자동으로 가립니다(주민등록번호 모양은 보내지 않음).</div>',
+                unsafe_allow_html=True)
+    samples = _text_samples()
+    pick = st.selectbox("서류 세트 (가상 샘플)", list(samples), key="dx_pick")
+    with st.expander("서류 텍스트 보기·붙여 넣기 (선택)"):
+        texts = {k: st.text_area(KIND_KO[k], samples[pick][k], key=f"dx_{k}_{pick}", height=140) for k in KIND_KO}
+    s = ai_gate.state()
+    c1, c2 = st.columns(2)
+    if c1.button("규칙으로만 읽기", key="dx_rules", width="stretch"):
+        st.session_state.dx_result = _read(texts, False)
+    if c2.button("AI로 애매한 항목 읽기", key="dx_ai", disabled=s != "ready", width="stretch"):
+        st.session_state.dx_result = _read(texts, True)
+    if s != "ready":
+        st.caption(f"AI 읽기 사용 불가: {ai_gate.REASON[s]} 규칙으로만 읽기는 언제나 쓸 수 있습니다.")
+    res = st.session_state.get("dx_result")
+    if not res:
+        return
+    if res["error"]:
+        st.warning(f"AI 읽기 실패: {res['error']}. 규칙으로 읽은 결과만 보여 줍니다.")
+    run = res["run"]
+    st.dataframe(pd.DataFrame([
+        {"서류": KIND_KO[k], "항목": f, "읽은 값": "" if ex["fields"][f] is None else str(ex["fields"][f]),
+         "방법": METHOD_KO[m], "근거(원문 조각)": ex["evidence"][f] or "—", "확신도": f"{ex['confidence'][f]:.1f}"}
+        for k, ex in run["extraction"].items() for f, m in ex["method"].items()]), hide_index=True, width="stretch")
+    st.caption(f"읽은 방법: {'규칙 + AI (AI 호출 ' + str(run['llm_calls']) + '회)' if res['ai'] else '규칙만'} · "
+               "'없음'은 못 읽은 항목이며 점검에서 누락으로 다룹니다.")
+    chk = run["check"]
+    n = f"{len(chk['data']['findings'])}건" if chk["status"] == "ok" else "점검 불가(숫자를 읽지 못함)"
+    st.table(pd.DataFrame([{"세트": pick, "판정": "✔ 통과" if run["verdict"] == "통과" else "▲ 보류",
+                            "불일치·누락": n}]).set_index("세트"))
+    if chk["status"] == "ok":
+        _findings(chk["data"]["findings"])
+    st.caption("AI는 읽기만 하고 통과·보류는 규칙이 판정합니다.")
 
 
 def render_global(conn) -> None:
@@ -214,3 +284,5 @@ def render_global(conn) -> None:
         _quote_block()
         st.markdown("**7. 서류 점검 (가상 샘플)**")
         _doc_block()
+        st.markdown("**8. 서류 텍스트에서 읽기**")
+        _text_block()
