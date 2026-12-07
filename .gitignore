@@ -9,3 +9,4 @@ data/
 
 # agent worktrees (local only)
 .claude/worktrees/
+docs/catalog/build/catalog.html
