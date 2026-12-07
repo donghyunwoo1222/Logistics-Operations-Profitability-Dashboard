@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from app import monthly_report, number_guard, ui_settlement
+from app import ai_gate, monthly_report, number_guard, ui_settlement
 
 MONTHS = [f"2026-{m:02d}" for m in range(6, 13)]
 DEFAULT_MONTH = "2026-11"
@@ -14,9 +14,12 @@ DEFAULT_MONTH = "2026-11"
 
 def render_monthly(conn) -> None:
     month = st.selectbox("보고 월", MONTHS, index=MONTHS.index(DEFAULT_MONTH), key="monthly_month")
+    polisher = ai_gate.wording_toggle("report", key="monthly_ai")
     # 정산 대조 페이지에서 처리한 승인·보류가 보고서 건수에 반영되도록 같은 세션 복사본을 읽는다(계산은 monthly_report 가 한다)
-    rep = monthly_report.build(ui_settlement.work_conn(conn), month)
-    guard = number_guard.check(rep["markdown"], rep["allowed"])
+    rep = monthly_report.build(ui_settlement.work_conn(conn), month, polisher)
+    if "wording" in rep:
+        ai_gate.wording_caption(rep["wording"])
+    guard = number_guard.check(rep["markdown"], rep["allowed"])  # AI 를 썼어도 내려받기는 이 가드가 정한다
 
     # 상태는 색이 아니라 글자로도 말한다(통과/차단 + 개수)
     if rep["status"] == "no_data":
