@@ -111,8 +111,13 @@ def _validate(f: str, item, text: str):
     return s, quote
 
 
+# 필드 이름만으로는 어느 값인지 모호한 것만 설명한다(doccheck 가 비교하는 값과 같은 뜻). 실제 LLM 측정에서 이 둘이 null 로 돌아왔다.
+FIELD_HELP = {"weight_kg": "GROSS weight, not net weight; abbreviations such as G.W. mean gross",
+              "qty": "quantity actually shipped or invoiced; if an ordered quantity also appears, use the shipped one"}
+
+
 def _prompt(kind: str, need: list[str], text: str) -> str:
-    rows = "\n".join(f"- {f} ({TYPE_HELP[TYPES[f]]})" for f in need)
+    rows = "\n".join(f"- {f} ({TYPE_HELP[TYPES[f]]}{'; ' + FIELD_HELP[f] if f in FIELD_HELP else ''})" for f in need)
     return f"Document kind: {kind}\nRequested fields:\n{rows}\n---DOCUMENT---\n{text}\n---END---"
 
 

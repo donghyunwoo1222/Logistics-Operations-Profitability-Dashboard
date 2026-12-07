@@ -217,3 +217,11 @@ def test_evaluate_detail_lists_missed_fields():
     rows = []
     r = doc_extract.evaluate(doc_corpus.build_messy_corpus(), detail=rows)
     assert len(rows) == r["fields"] - r["correct"] > 0 and "[missing]" in rows[0]
+
+
+def test_prompt_explains_gross_weight_and_shipped_qty_only_for_those_fields():
+    seen = []
+    doc_extract.extract_document("packing", "Goods: x\nG.W.: 10 kg\nN.W.: 9 kg\n",
+                                 complete=lambda s, u, max_tokens=0, json_mode=False: seen.append(u) or "{}")
+    assert "weight_kg (number as written (no unit); GROSS weight" in seen[0]
+    assert re.findall(r"^- (\w+) \(", seen[0], re.M) == ["item", "qty", "weight_kg", "packages"]
