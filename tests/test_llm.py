@@ -142,3 +142,52 @@ def test_llm_check_without_key_makes_no_call(capsys):
     assert llm_check.main() == 0
     out = capsys.readouterr().out
     assert "LLM_ENABLED=1" in out and "OPENAI_API_KEY" in out and "LLM_MODEL" in out
+
+
+# --- 빈 응답·토큰 하한(실측: 작은 한도에서 모델이 빈 문자열을 돌려줌) ---
+def _fake_openai(monkeypatch, content, finish="stop"):
+    import sys
+    import types
+
+    seen = {}
+
+    class _Err(Exception):
+        pass
+
+    def create(**kw):
+        seen.update(kw)
+        msg = types.SimpleNamespace(content=content)
+        return types.SimpleNamespace(choices=[types.SimpleNamespace(message=msg, finish_reason=finish)])
+
+    mod = types.SimpleNamespace(
+        OpenAI=lambda **kw: types.SimpleNamespace(
+            chat=types.SimpleNamespace(completions=types.SimpleNamespace(create=create))),
+        APIConnectionError=_Err, APITimeoutError=_Err, RateLimitError=_Err, InternalServerError=_Err)
+    monkeypatch.setitem(sys.modules, "openai", mod)
+    monkeypatch.setenv("LLM_ENABLED", "1")
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("LLM_MODEL", "m")
+    return seen
+
+
+def test_small_max_tokens_is_raised_to_floor(monkeypatch):
+    seen = _fake_openai(monkeypatch, "안녕하세요")
+    assert llm.complete("s", "u", max_tokens=60) == "안녕하세요"
+    assert seen["max_completion_tokens"] == 1500
+    llm.complete("s", "u", max_tokens=4000)
+    assert seen["max_completion_tokens"] == 4000
+
+
+def test_floor_can_be_changed_by_env(monkeypatch):
+    seen = _fake_openai(monkeypatch, "ok")
+    monkeypatch.setenv("LLM_MIN_COMPLETION_TOKENS", "0")
+    llm.complete("s", "u", max_tokens=60)
+    assert seen["max_completion_tokens"] == 60
+
+
+@pytest.mark.parametrize("finish,hint", [("length", "길이 제한"), ("stop", "내용 없음")])
+def test_empty_response_is_an_error(monkeypatch, finish, hint):
+    _fake_openai(monkeypatch, "", finish)
+    with pytest.raises(LLMError) as e:
+        llm.complete("s", "u")
+    assert hint in str(e.value)
