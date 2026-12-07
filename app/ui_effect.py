@@ -86,7 +86,8 @@ def render_effect(conn=None) -> None:
     st.markdown(f"{M_TAG}<b>자동 처리 시간 실측</b>", unsafe_allow_html=True)
     st.markdown("아래 버튼은 이 앱의 월마감·정산 대조·지연 분류 코드를, 가상 데이터를 넣은 임시 메모리 DB에서 실제로 돌려 걸린 시간을 잽니다. "
                 "초 단위이고 실행할 때마다 조금씩 다릅니다.")
-    st.markdown("**이 앱 어디에도 AI·LLM은 쓰이거나 연결돼 있지 않습니다.** "
+    st.markdown("**이 실측에는 AI가 쓰이지 않습니다.** 월마감·정산 대조·지연 분류는 모두 규칙 코드입니다. "
+                "AI는 선택 기능으로, 서류 텍스트 읽기와 문장 다듬기에만 쓰이며 기본은 꺼져 있습니다. "
                 "Before(수작업) 시간은 사람이 정한 가정이고, After 시간은 코드를 돌려 잰 실행 시간입니다.")
     if st.button("실측 실행 (월마감·정산 대조·지연 분류를 실제로 돌립니다)", key="fx_run", type="primary"):
         with st.spinner("실측 중입니다. 임시 DB에 가상 데이터를 넣고 월마감을 실행합니다(수 초 걸립니다)."):
