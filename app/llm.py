@@ -96,10 +96,17 @@ def _openai_backend(system: str, user: str, max_tokens: int, json_mode: bool) ->
     try:
         client = openai.OpenAI(api_key=os.environ["OPENAI_API_KEY"], timeout=TIMEOUT_S, max_retries=0)
         kw = {"response_format": {"type": "json_object"}} if json_mode else {}
+        # 먼저 '생각'에 토큰을 쓰는 모델은 작은 한도에서 빈 응답이 나온다(실측). 호출자의 max_tokens 는 하한으로만 쓴다.
+        cap = max(max_tokens, _limit("LLM_MIN_COMPLETION_TOKENS", 1500))
         r = client.chat.completions.create(
-            model=os.environ["LLM_MODEL"], max_completion_tokens=max_tokens,
+            model=os.environ["LLM_MODEL"], max_completion_tokens=cap,
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}], **kw)
-        return r.choices[0].message.content or ""
+        choice = r.choices[0]
+        text = choice.message.content or ""
+        if not text.strip():
+            why = "길이 제한에 걸림" if choice.finish_reason == "length" else "내용 없음"
+            raise LLMError(f"LLM 빈 응답({why}): LLM_MIN_COMPLETION_TOKENS 를 늘려 보세요")
+        return text
     except (openai.APIConnectionError, openai.APITimeoutError,
             openai.RateLimitError, openai.InternalServerError) as e:
         raise _Transient(type(e).__name__) from None

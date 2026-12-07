@@ -21,6 +21,7 @@
 | `LLM_DAILY_CALL_LIMIT` | 하루 호출 한도(기본 50) |
 | `LLM_SESSION_CALL_LIMIT` | 사용자 세션당 한도(기본 20) |
 | `LLM_BLOCKLIST` | 쉼표로 구분한 차단 단어(회사명·사람 이름 등) |
+| `LLM_MIN_COMPLETION_TOKENS` | 응답 길이 상한의 하한(기본 1500). 먼저 '생각'하는 모델은 작은 한도에서 빈 응답이 나와서 정했다. 빈 응답은 오류로 처리한다 |
 
 세 개(`LLM_ENABLED`, `OPENAI_API_KEY`, `LLM_MODEL`) 중 하나라도 없으면 꺼진 상태다.
 
