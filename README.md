@@ -82,7 +82,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-작성 시점 기준 449개 통과, 1개 건너뜀(실행 환경 Python 3.14, streamlit 1.68, pytest 9.2). 계산(`calc`)·정산·지연·시나리오·월간 보고서·숫자 가드·AI 층(가짜 모델, 네트워크 없음)과 화면 렌더(Streamlit 테스트 도구)를 다룹니다. UI PR 병합 뒤에는 개수가 달라지므로 다시 확인해야 합니다.
+작성 시점 기준 454개 통과, 1개 건너뜀(실행 환경 Python 3.14, streamlit 1.68, pytest 9.2). 계산(`calc`)·정산·지연·시나리오·월간 보고서·숫자 가드·AI 층(가짜 모델, 네트워크 없음)과 화면 렌더(Streamlit 테스트 도구)를 다룹니다. UI PR 병합 뒤에는 개수가 달라지므로 다시 확인해야 합니다.
 
 ## 폴더 구조
 
