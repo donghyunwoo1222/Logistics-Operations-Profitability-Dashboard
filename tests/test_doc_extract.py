@@ -211,3 +211,9 @@ def test_messy_regex_is_never_wrong_but_misses_most_and_fake_llm_fills_all():
 def test_cli_messy_eval_runs_offline(capsys):
     assert doc_extract.main(["eval", "--messy"]) == 0
     assert "엉망 샘플" in capsys.readouterr().out
+
+
+def test_evaluate_detail_lists_missed_fields():
+    rows = []
+    r = doc_extract.evaluate(doc_corpus.build_messy_corpus(), detail=rows)
+    assert len(rows) == r["fields"] - r["correct"] > 0 and "[missing]" in rows[0]

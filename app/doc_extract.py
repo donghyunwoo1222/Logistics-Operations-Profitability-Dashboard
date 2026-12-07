@@ -187,8 +187,9 @@ def _same(f: str, got, want) -> bool:
     return got is not None and _key(f, got) == _key(f, want)
 
 
-def evaluate(corpus: list[dict], *, complete=None) -> dict:
-    """필드 단위 정확도(정확 일치), 방법별 건수, doccheck 판정 일치, 심은 오류 탐지, LLM 호출 수."""
+def evaluate(corpus: list[dict], *, complete=None, detail: list | None = None) -> dict:
+    """필드 단위 정확도(정확 일치), 방법별 건수, doccheck 판정 일치, 심은 오류 탐지, LLM 호출 수.
+    detail 리스트를 주면 틀리거나 못 읽은 필드를 한 줄씩 담는다(가상 서류라 값을 그대로 적는다)."""
     m = {k: {"n": 0, "correct": 0} for k in ("regex", "llm", "missing")}
     agree = detected = planted = false_pos = calls = 0
     for s in corpus:
@@ -197,7 +198,11 @@ def evaluate(corpus: list[dict], *, complete=None) -> dict:
         for kind, ex in r["extraction"].items():
             for f, method in ex["method"].items():
                 m[method]["n"] += 1
-                m[method]["correct"] += _same(f, ex["fields"][f], s["truth"][kind][f])
+                ok = _same(f, ex["fields"][f], s["truth"][kind][f])
+                m[method]["correct"] += ok
+                if detail is not None and not ok:
+                    detail.append(f"{s['id']} {kind}.{f} [{method}] 읽은 값={ex['fields'][f]!r} 정답={s['truth'][kind][f]!r}"
+                                  f" 사유={ex['reason'].get(f, '-')}")
         agree += r["verdict"] == s["expected_verdict"]
         items = [x["item"] for x in r["check"]["data"]["findings"]] if r["check"]["status"] == "ok" else []
         if s["planted"]:
@@ -225,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
     from app import doc_corpus
     argv = sys.argv[1:] if argv is None else argv
     if not argv or argv[0] != "eval":
-        print("사용법: python -m app.doc_extract eval [--messy] [--live]")
+        print("사용법: python -m app.doc_extract eval [--messy] [--live [--detail]]")
         return 2
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -239,7 +244,9 @@ def main(argv: list[str] | None = None) -> int:
         except ImportError:
             print("app.llm 이 아직 없어 --live 를 실행할 수 없다. 다른 세션의 PR 병합 뒤에 다시 실행하라.")
             return 1
-        _show("실제 LLM", evaluate(corpus, complete=llm.complete))
+        rows: list = [] if "--detail" in argv else None
+        _show("실제 LLM", evaluate(corpus, complete=llm.complete, detail=rows))
+        print("\n".join(rows or []))
         return 0
     _show("정규식만", evaluate(corpus))
     _show("가짜 LLM(정답표 오라클)", evaluate(corpus, complete=doc_corpus.make_oracle(corpus)))
