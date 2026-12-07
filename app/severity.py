@@ -47,18 +47,24 @@ def severity(delay: dict) -> dict:
                "drivers": [a for a, v in axes.items() if v == lv], "escalation_to": list(ESCALATION[lv])})
 
 
-def notice_draft(delay: dict, sev: dict) -> str:
-    """고객 통지문 초안. 확인된 사실(시각·분·기록상 공정)만 쓴다. 원인 미확인은 '확인 중', 보상·재발방지 등 약속과 손익 언급은 쓰지 않는다."""
+def notice_draft(delay: dict, sev: dict, polisher=None) -> str:
+    """고객 통지문 초안. 확인된 사실(시각·분·기록상 공정)만 쓴다. 원인 미확인은 '확인 중', 보상·재발방지 등 약속과 손익 언급은 쓰지 않는다.
+
+    polisher 가 있으면 문장만 다듬는다(app.wording). 숫자·금지 표현 검사에 실패하면 원문 초안을 그대로 돌려준다. 기본(None)은 기존과 같다."""
     if delay["cause"] == "unknown":
         cause = "지연 원인은 현재 확인 중입니다."
     else:
         cause = f"운영 기록상 지연이 확인된 단계는 '{CAUSE_LABEL_KO[delay['cause']]}'입니다."
-    return (f"[지연 안내] 주문 {delay['order_id']} (고객 {delay['customer_id']})\n"
+    text = (f"[지연 안내] 주문 {delay['order_id']} (고객 {delay['customer_id']})\n"
             f"- 출고 마감: {delay['cutoff_ts']}\n"
             f"- 실제 출고: {delay['actual_ship_ts']} (마감 후 {delay['delay_minutes']}분)\n"
             f"- {cause}\n"
             f"- 내부 분류: 심각도 {sev['level']}단계({sev['label_ko']}), 근거 축: {', '.join(sev['drivers'])}\n"
             "확인되는 내용은 추가로 안내드리겠습니다.")
+    if polisher is None:
+        return text
+    from app import wording  # 지연 import: 기본 경로는 wording 을 쓰지 않는다
+    return wording.polish_with_report(text, wording.allowed_from_text(text), polisher)[0]
 
 
 def process_center_delays(conn: sqlite3.Connection, month: str, center: str) -> dict:

@@ -73,8 +73,10 @@ def _section(title: str, lines: list[str]) -> list[str]:
     return ["", f"## {title}", "", *lines]
 
 
-def build(conn, month: str) -> dict:
-    """{status, reason, markdown, allowed}. status: ok | no_data | invalid. allowed 는 number_guard.check 의 두 번째 인자."""
+def build(conn, month: str, polisher=None) -> dict:
+    """{status, reason, markdown, allowed}. status: ok | no_data | invalid. allowed 는 number_guard.check 의 두 번째 인자.
+
+    polisher 가 있고 status ok 이면 문장을 다듬고(app.wording) 결과 dict 에 wording 키({used_ai, blocked, reason})를 더한다. 기본(None)은 기존 출력과 같다."""
     s = calc.get_month_summary(conn, month)
     if s["status"] != "ok":
         label = NO_DATA if s["status"] == "no_data" else "입력 오류"
@@ -158,12 +160,19 @@ def build(conn, month: str) -> dict:
     L += _section("정산 불일치", st) + _section("검토 큐 현황", qd)
 
     L += ["", "---", "규칙 기반으로 생성한 문서입니다(LLM 문장화 미적용). 가설은 확인되기 전의 추정이며 원인을 단정하지 않습니다.", ""]
-    return {"status": "ok", "reason": None, "markdown": "\n".join(L), "allowed": _base_allowed(month, nums)}
+    md, allowed = "\n".join(L), _base_allowed(month, nums)
+    if polisher is None:
+        return {"status": "ok", "reason": None, "markdown": md, "allowed": allowed}
+    from app import wording
+    md, w = wording.polish_with_report(md, allowed, polisher)
+    if w["used_ai"]:
+        md = md.replace("(LLM 문장화 미적용)", "(일부 문장은 AI가 다듬음)") + "\n> 문장은 AI가 다듬었고 숫자는 계산 결과와 대조했습니다. 사람이 확인한 뒤 사용하세요.\n"
+    return {"status": "ok", "reason": None, "markdown": md, "allowed": allowed, "wording": w}
 
 
 def _base_allowed(month: str, nums: set) -> set:
     return {*nums, month}  # 월은 날짜 문자열로만 허용한다(연·월 숫자를 따로 열면 아무 11이나 통과)
 
 
-def build_monthly_report(conn, month: str) -> str:
-    return build(conn, month)["markdown"]
+def build_monthly_report(conn, month: str, polisher=None) -> str:
+    return build(conn, month, polisher)["markdown"]
