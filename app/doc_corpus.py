@@ -45,6 +45,24 @@ def _lines(rng: random.Random, rows: list[tuple[str, str]], head: str) -> str:
 def render_invoice(t: dict, rng: random.Random, layout: int) -> tuple[str, dict]:
     cur = t["currency"]
     qty, price, total = _num(t["qty"], rng), _num(Decimal(t["unit_price"]), rng, False), _num(Decimal(t["total"]), rng)
+    if layout >= 3:  # 엉망 레이아웃: 규칙이 모르는 라벨, 한글 문장, 주문수량/선적수량이 같이 있는 경우
+        mp, mt = _money(cur, price, rng), _money(cur, total, rng)
+        base = {"item": t["item"], "unit_price": mp, "total": mt, "currency": mp}
+        if layout == 4:
+            txt = (f"상업송장 / {_date(rng)}\n품명 {t['item']}, 총 {qty}개를 개당 {mp}에 선적했으며 대금 합계는 {mt}입니다.\n"
+                   f"인도조건은 {t['incoterms']}, 관세번호 {t['hs_code']}, 원산지 코드 {t['origin']}입니다.\n")
+            return txt, {**base, "qty": f"{qty}개", "incoterms": f"인도조건은 {t['incoterms']}",
+                         "hs_code": f"관세번호 {t['hs_code']}", "origin": f"원산지 코드 {t['origin']}"}
+        ordered = t["qty"] + max(2, t["qty"] // 5)  # 주문 수량: 정답이 아닌 헷갈리는 값
+        rows = [("Item", t["item"]), ("Ordered Qty", str(ordered)), ("Shipped Qty", qty),
+                ("Unit Price", mp), ("Total Amount", mt), ("Incoterms", t["incoterms"]), ("HS Code", t["hs_code"]),
+                ("Country of Origin", t["origin"])] if layout == 5 else [
+                ("Item", t["item"]), ("Pieces shipped", qty), ("Price per piece", mp), ("Invoice amount", mt),
+                ("Incoterms", t["incoterms"]), ("Tariff No.", t["hs_code"]), ("Made in", t["origin"])]
+        txt = _lines(rng, rows, "INVOICE")
+        return txt, {**base, "qty": f"{'Shipped Qty' if layout == 5 else 'Pieces shipped'}: {qty}", "incoterms": f"Incoterms: {t['incoterms']}",
+                     "hs_code": f"{'HS Code' if layout == 5 else 'Tariff No.'}: {t['hs_code']}",
+                     "origin": f"{'Country of Origin' if layout == 5 else 'Made in'}: {t['origin']}"}
     if layout == 2:  # 문장형: 수량·단가·총액·통화는 문장 속, 나머지는 라벨 줄
         txt = (f"Commercial Invoice / Date {_date(rng)}\nWe hereby invoice {qty} pieces at {_money(cur, price, rng)} each, "
                f"for a total of {_money(cur, total, rng)}.\n"
@@ -65,6 +83,14 @@ def render_invoice(t: dict, rng: random.Random, layout: int) -> tuple[str, dict]
 
 def render_packing(t: dict, rng: random.Random, layout: int) -> tuple[str, dict]:
     qty, w = _num(t["qty"], rng), _num(Decimal(t["weight_kg"]), rng)
+    if layout >= 3:  # 엉망 레이아웃(5는 3과 같다): 모르는 약어 라벨 / 한글 문장
+        if layout == 4:
+            txt = f"포장명세 / {_date(rng)}\n{t['item']} {qty}개를 {t['packages']}박스에 포장했습니다. 총중량 {w} kg.\n"
+            return txt, {"item": t["item"], "qty": f"{qty}개", "weight_kg": f"총중량 {w} kg", "packages": f"{t['packages']}박스"}
+        net = f"{Decimal(t['weight_kg']) - Decimal('12.0')}"
+        rows = [("Goods", t["item"]), ("Pcs", qty), ("G.W.", f"{w} kg"), ("N.W.", f"{net} kg"), ("Ctns", str(t["packages"]))]
+        return _lines(rng, rows, "PACKING LIST"), {"item": t["item"], "qty": f"Pcs: {qty}", "weight_kg": f"G.W.: {w} kg",
+                                                  "packages": f"Ctns: {t['packages']}"}
     if layout == 2:
         txt = (f"Packing List / {_date(rng)}\nItem: {t['item']}\nContents: {qty} units packed in {t['packages']} cartons, "
                f"gross {w} kg.\n")
@@ -80,6 +106,13 @@ def render_packing(t: dict, rng: random.Random, layout: int) -> tuple[str, dict]
 
 def render_shipment(t: dict, rng: random.Random, layout: int) -> tuple[str, dict]:
     qty, w = _num(t["qty"], rng), _num(Decimal(t["weight_kg"]), rng)
+    if layout >= 3:  # 엉망 레이아웃(5는 3과 같다)
+        if layout == 4:
+            txt = f"선적 기록 {_date(rng)}\n이번 선적은 {qty}개, 총중량 {w} kg이며 정산 통화는 {t['currency']}입니다.\n"
+            return txt, {"qty": f"{qty}개", "weight_kg": f"총중량 {w} kg", "currency": f"정산 통화는 {t['currency']}"}
+        rows = [("Booked pcs", qty), ("Gross wt", f"{w} kg"), ("Settlement ccy", t["currency"])]
+        return _lines(rng, rows, "SHIPMENT"), {"qty": f"Booked pcs: {qty}", "weight_kg": f"Gross wt: {w} kg",
+                                               "currency": f"Settlement ccy: {t['currency']}"}
     if layout == 2:
         txt = f"Shipment Record {_date(rng)}\nBooked {qty} pcs, {w} kg, settled in {t['currency']}.\n"
     else:
@@ -121,7 +154,12 @@ def _truth(b: dict, planted: str | None) -> dict:
     return {"invoice": inv, "packing": pk, "shipment": sh}
 
 
-def build_corpus(seed: int = 7, n_clean: int = 30, n_planted_each: int = 6) -> list[dict]:
+def build_messy_corpus(seed: int = 11) -> list[dict]:
+    """엉망 서류 20세트(정상 10 + 심은 오류 5종×2). 규칙이 모르는 라벨·한글 문장·주문/선적 수량 혼재. 우리가 만든 샘플이다."""
+    return build_corpus(seed, 10, 2, layouts=(3, 4, 5))
+
+
+def build_corpus(seed: int = 7, n_clean: int = 30, n_planted_each: int = 6, layouts=(0, 1, 2)) -> list[dict]:
     """세트 목록. 한 세트 = {id, planted, expected_verdict, expect_item, truth{3종}, texts{3종}, surface{3종}}."""
     rng = random.Random(seed)
     plan = [(None, "")] * n_clean + [p for p in PLANTED for _ in range(n_planted_each)]
@@ -130,7 +168,7 @@ def build_corpus(seed: int = 7, n_clean: int = 30, n_planted_each: int = 6) -> l
         truth = _truth(_base(rng), name)
         texts, surf = {}, {}
         for k in KINDS:
-            texts[k], surf[k] = RENDER[k](truth[k], rng, rng.randrange(3))
+            texts[k], surf[k] = RENDER[k](truth[k], rng, rng.choice(layouts))
         out.append({"id": f"S{i:03d}", "planted": name, "expect_item": expect,
                     "expected_verdict": "보류" if name else "통과", "truth": truth, "texts": texts, "surface": surf})
     return out

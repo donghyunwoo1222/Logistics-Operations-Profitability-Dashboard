@@ -225,12 +225,14 @@ def main(argv: list[str] | None = None) -> int:
     from app import doc_corpus
     argv = sys.argv[1:] if argv is None else argv
     if not argv or argv[0] != "eval":
-        print("사용법: python -m app.doc_extract eval [--live]")
+        print("사용법: python -m app.doc_extract eval [--messy] [--live]")
         return 2
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    corpus = doc_corpus.build_corpus()
-    print("가상 합성 서류로 잰 값이다. 우리 생성기의 난이도를 재는 것이지 실제 송장 정확도가 아니다.")
+    messy = "--messy" in argv  # 규칙이 모르는 라벨·한글 문장·주문/선적 수량 혼재(20세트, 서류 60장, LLM 최대 60회)
+    corpus = doc_corpus.build_messy_corpus() if messy else doc_corpus.build_corpus()
+    print("가상 합성 서류로 잰 값이다. 우리 생성기의 난이도를 재는 것이지 실제 송장 정확도가 아니다."
+          + (" (엉망 샘플: 규칙이 모르는 표기를 일부러 넣었다)" if messy else ""))
     if "--live" in argv:
         try:
             from app import llm  # 소유자 전용. 없으면 안내만 하고 끝낸다
