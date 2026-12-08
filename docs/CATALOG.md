@@ -285,7 +285,7 @@ python -m venv .venv
 - **로그인·권한이 없습니다**(AI 보조용 데모 비밀번호 잠금만 있음). WMS·ERP 같은 **실시스템 연동도 없고**, 데이터는 CSV 인입(형식은 가정)과 가상 시드입니다. 승인·보류·반려는 데모용 메모리 DB에만 반영됩니다.
 - **데모 시드는 2026-11 한 달**만 세부(센터·고객)를 가집니다. 6~10월은 회사 전체 합계만 있습니다.
 - 개선안 A/B와 한국–독일 운송의 값은 예시·가정이고, 고객 D 적자와 C센터 지연의 인과는 단정하지 않습니다. 통지문은 초안만 만들고 발송하지 않으며, 실시간 환율·통관(HS) 판단은 하지 않습니다.
-- **아직 배포하지 않았습니다.** 지금은 내 컴퓨터에서 실행해 보는 단계입니다.
+- **공개 링크는 AI를 끈 상태로 배포돼 있습니다**(Streamlit Community Cloud). 링크는 `README.md` 상단에 있습니다. AI 기능과 서류 읽기는 운영자가 키를 넣고 켠 환경에서만 동작합니다. 시연 영상은 아직 없습니다.
 - 현장에서 먼저 받아 확인해야 할 것: 실제 계약 단가, 센터 공정 기록, 실제 수작업 소요 시간.
 
 <p class="foot">출처: <code>README.md</code> · <code>docs/SUMMARY_A4.md</code> · <code>docs/AC.md</code> · <code>docs/DELAY_RULES.md</code> · <code>docs/GLOBAL_CASE.md</code> · <code>docs/EFFECT_ASSUMPTIONS.md</code> · <code>docs/DOCCHECK_RULES.md</code> · <code>docs/AI_DESIGN.md</code> · <code>docs/DOC_EXTRACT.md</code> · 실행 화면 캡처.<br>작업 기록: <code>docs/TIL/25-product-catalog-2026-12-06.md</code> · <code>docs/TIL/32-catalog-ai-2026-12-07.md</code><br>PDF 다시 만들기: 저장소 루트에서 <code>python -m pip install markdown</code> 후 <code>python docs/catalog/build/build.py</code></p>

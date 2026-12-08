@@ -6,7 +6,7 @@
 
 문서: 계획 `docs/PLAN.md` · 인수 기준 `docs/AC.md` · 한 장 요약 `docs/SUMMARY_A4.md` · 시연 대본 `docs/DEMO_SCRIPT_A.md`, `docs/DEMO_SCRIPT_B.md` · AI 설계 `docs/AI_DESIGN.md` · 배포 안내(초안) `docs/DEPLOY.md` · 작업 기록 `docs/TIL/`
 
-배포 링크와 시연 영상: 아직 없음(공개 전 사용자 확인 필요, `docs/DEPLOY.md` 참고).
+배포 링크(Streamlit Community Cloud, Python 3.12, AI 꺼짐): https://logistics-operations-profitability-dashboard-cnrverqptpxwksxv9.streamlit.app/ · 시연 영상: 아직 없음(`docs/DEPLOY.md` 참고).
 
 ## 해결하려는 업무 문제
 
