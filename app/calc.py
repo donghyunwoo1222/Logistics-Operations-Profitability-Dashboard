@@ -127,16 +127,18 @@ def _change(cur, prev):
 def get_trend(conn: sqlite3.Connection) -> dict:
     """월별 추세. 회사 합계(매출·운영비·이익)는 항상 확정 원장에서, 센터·고객 분해는 있는 달만 돌려준다.
 
-    data: {months: [{month, revenue, opex, profit, assumed, centers|None, customers|None}], assumed_months: [..]}
+    data: {months: [{month, revenue, opex, profit, assumed, centers|None, customers|None}], assumed_months: [..], skipped: [{month, reason}]}
+    - skipped: 월 요약이 실패해 추세에서 빠진 달과 이유. assumed_months: 실제로 가정 분해를 보여 주는 달만.
     - centers: {센터: {target, ontime, rate}}, customers: {고객: {revenue, opex, profit}}. 분해가 없는 달은 None('자료 없음').
     - assumed=True 인 달(8~10월)의 분해는 trend_assumption 표의 **가정값**이다. 회사 합계는 확정값이고 분해 합과 같다.
     - 11월 분해는 확정 데이터(monthly_ops·원장 배부)이며 assumed=False.
     """
     assumed = {r[0] for r in conn.execute("SELECT DISTINCT service_month FROM trend_assumption")}
-    out = []
+    out, skipped = [], []
     for (month,) in conn.execute("SELECT DISTINCT service_month FROM monthly_ledger ORDER BY 1").fetchall():
         s = get_month_summary(conn, month)
         if s["status"] != "ok":
+            skipped.append({"month": month, "reason": s.get("reason")})  # 조용히 빼지 않고 이유를 남긴다
             continue
         d = s["data"]
         centers = customers = None
@@ -165,7 +167,7 @@ def get_trend(conn: sqlite3.Connection) -> dict:
                     "assumed": is_assumed, "centers": centers, "customers": customers})
     if not out:
         return no_data("월별 원장 자료 없음")
-    return ok({"months": out, "assumed_months": sorted(assumed)})
+    return ok({"months": out, "assumed_months": [m["month"] for m in out if m["assumed"]], "skipped": skipped})
 
 
 def get_center_delay(conn: sqlite3.Connection, month: str, center: str) -> dict:

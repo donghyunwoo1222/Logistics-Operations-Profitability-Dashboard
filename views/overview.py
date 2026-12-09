@@ -21,13 +21,8 @@ U.howto("이 화면이 답하는 것: 이번 달 장사가 남았는지, 약속�
 st.markdown("> " + U.conclusion_line(d, sc))
 with st.container(border=True):
     st.markdown("**시연 흐름 5단계** — 면접에서 이 순서로 보여 줍니다.")
-    for col, (title, note, page) in zip(st.columns(5), [
-            ("1. 문제 발견", "이 화면: 이익·정시율이 어디서 틀어졌나", None),
-            ("2. 센터·고객 좁히기", "어느 센터가 미달이고 어느 고객이 적자인지", ("views/analysis.py", "고객·센터 분석")),
-            ("3. 원인 보기", "지연 원인·주문, 통지문 초안", ("views/delay.py", "센터 지연·개선안")),
-            ("4. 개선안 비교", "개선안 A/B와 비용 절감을 가상으로 비교", ("views/simulator.py", "절감 시뮬레이터")),
-            ("5. 정산 확인", "청구액이 계약과 맞는지, 보류 건 처리", ("views/settlement.py", "정산 대조·검토 큐"))]):
-        col.markdown(f"**{title}**")
+    for i, (col, (title, note, page)) in enumerate(zip(st.columns(5), U.DEMO_STEPS), 1):
+        col.markdown(f"**{i}. {title}**")
         col.caption(note)
         if page:
             col.page_link(page[0], label=page[1])
@@ -56,9 +51,11 @@ fr = U.trend_frames(tr["data"]["months"]) if tr["status"] == "ok" else None
 if fr is None:
     st.info(U.NO_DATA)
 else:
+    for sk in tr["data"].get("skipped", []):
+        st.caption(f"{sk['month']}: 월 요약을 만들지 못해 추세에서 뺐습니다({sk['reason']}).")
     st.caption("8월부터 10월까지의 센터·고객 분해는 **가정값**입니다(회사 합계는 확정값과 같습니다). 차트의 ◆ 점과 '(가정)' 라벨이 가정이고 ● 점이 확정입니다. "
                "정시율과 고객 이익이 서로의 원인이라는 뜻이 아니며 인과를 가정하지 않았습니다. "
-               "6·7월은 회사 합계만 있어 분해가 없고, 센터·고객 필터와 무관한 전체 추세입니다.")
+               "6·7월은 회사 합계만 있어 분해가 없고, 센터·고객 필터와 월 선택과 무관한 전체 추세입니다.")
     left, right = st.columns(2)
     left.markdown("**센터별 정시 출고율(%)**")
     left.altair_chart(U.trend_chart(fr["rate"], "정시 출고율(%)", fr["assumed"]), width="stretch")

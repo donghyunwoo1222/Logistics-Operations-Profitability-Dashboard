@@ -94,6 +94,12 @@ def _lines_table(lines: list[dict]) -> None:
     st.caption("차액 = 청구액 − (수량 × 계약 단가). 기대액·차액이 비어 있는 보류 건은 금액을 추정하지 않은 것입니다. 표는 좌우로 밀어 볼 수 있습니다.")
 
 
+def settlement_conclusion(month: str, d: dict) -> str:
+    """정산 결론 한 줄. lines 에는 청구 누락(청구없음) 보류 행도 들어 있어 '청구 행'이 아니라 '대조 행'이라 부른다."""
+    return (f"**결론:** {month} 대조 {len(d['lines'])}행 중 일치 {d['matched']}건, 불일치 {len(d['mismatches'])}건, 보류 {len(d['held'])}건입니다. "
+            "보류는 금액을 추정하지 않고 사람이 확인합니다.")
+
+
 def render_settlement(conn=None) -> None:
     st.markdown(CSS, unsafe_allow_html=True)
     st.markdown('<div class="st-note"><b>이 화면의 처리는 데모용 로컬 메모리 DB에만 반영되며 확정 정산·마감 손익에는 영향을 주지 않습니다.</b> '
@@ -107,11 +113,10 @@ def render_settlement(conn=None) -> None:
     d = rec["data"]
     lines = d["lines"]
     nm, nh = len(d["mismatches"]), len(d["held"])
-    st.markdown(f"**결론:** {month} 청구 {len(lines)}행 중 일치 {d['matched']}건, 불일치 {nm}건, 보류 {nh}건입니다. "
-                "보류는 금액을 추정하지 않고 사람이 확인합니다.")
+    st.markdown(settlement_conclusion(month, d))
 
     st.markdown('<div class="st-kpis">' + "".join([
-        _tile("✔ 일치", f"{d['matched']}건", f"청구 {len(lines)}행 중", "st-k-ok"),
+        _tile("✔ 일치", f"{d['matched']}건", f"대조 {len(lines)}행 중", "st-k-ok"),
         _tile("▼▲ 불일치", f"{nm}건", "단가×수량과 청구액이 다름", "st-k-bad"),
         _tile("⏸ 보류", f"{nh}건", "금액을 추정하지 않고 사람 확인", "st-k-hold")]) + "</div>", unsafe_allow_html=True)
 

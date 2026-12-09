@@ -219,4 +219,5 @@ def test_trend_frames_keep_each_chart_when_other_breakdown_missing():
 
 
 def test_overview_caption_says_trend_ignores_month_selection():
-    assert "월 선택과 무관" in md(app_at("overview", month="2026-07"))
+    at = app_at("overview", month="2026-07")
+    assert any("월 선택과 무관" in c.value for c in at.caption)  # 캡션은 markdown 요소가 아니다
