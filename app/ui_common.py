@@ -23,20 +23,36 @@ NO_DATA = "자료 없음"
 PERSIST = ("month", "center", "customer", "delay_center")  # 페이지를 옮겨도 남겨 둘 상태 키
 
 CSS = """<style>
-:root{--navy:#14284b;--teal:#0f766e;--bad:#b42318;--ink:#1d2939;--line:#d0d9e4;--soft:#eef4f7}
-.block-container{padding-top:2.5rem;max-width:1200px}
-h1{font-size:1.7rem!important}
+:root{--navy:#14284b;--teal:#0f766e;--bad:#b42318;--hold:#92400e;--ink:#1d2939;--muted:#475467;--line:#d0d9e4;--soft:#f3f6f9}
+.block-container{padding-top:2rem;max-width:1200px}
+h1{font-size:1.6rem!important;letter-spacing:-.01em;margin-bottom:.2rem}
+h2,h3{letter-spacing:-.01em}
+h2{margin-top:1.8rem!important;margin-bottom:.4rem!important}
+h3{margin-top:1.4rem!important;margin-bottom:.3rem!important}
+.stApp,[data-testid="stMarkdownContainer"],[data-testid="stDataFrame"]{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+[data-testid="stCaptionContainer"]{color:var(--muted)}
+/* 결론 한 줄: 화면에서 가장 먼저 읽는 문장이라 본문과 구분한다(한쪽 막대 대신 전체 테두리·배경). */
+[data-testid="stMarkdownContainer"] blockquote{border:1px solid var(--line);border-left:1px solid var(--line);background:var(--soft);
+  border-radius:6px;padding:.7rem .95rem;margin:.4rem 0 .9rem;color:var(--ink);font-size:1.02rem;line-height:1.55}
+[data-testid="stMarkdownContainer"] blockquote p{margin:0}
+/* 이 화면 읽는 법: 접어 두어 첫 화면을 숫자에 쓴다. */
+[data-testid="stExpander"] summary{padding:.45rem .7rem;font-size:.92rem;color:var(--muted)}
+[data-testid="stExpander"]{border-color:var(--line)!important;background:#fff}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.6rem;margin:.4rem 0 1rem}
-.kpi{border:1px solid var(--line);border-top:3px solid var(--teal);border-radius:6px;padding:.6rem .8rem;background:var(--soft)}
-.kpi.bad{border-top-color:var(--bad)}
-.kpi .l{font-size:.8rem;color:#475467}.kpi .v{font-size:1.6rem;font-weight:700;color:var(--navy)}
-.kpi .s{font-size:.8rem;color:var(--ink)} .kpi .flag{color:var(--bad);font-weight:700}
+.kpi{border:1px solid var(--line);border-radius:6px;padding:.65rem .85rem;background:#fff}
+.kpi.bad{border-color:var(--bad);background:#fef3f2}
+.kpi .l{font-size:.82rem;color:var(--muted);margin-bottom:.15rem}.kpi .v{font-size:1.65rem;font-weight:700;color:var(--navy);line-height:1.15}
+.kpi.bad .v{color:var(--bad)}
+.kpi .s{font-size:.82rem;color:var(--ink);margin-top:.2rem} .kpi .flag{color:var(--bad);font-weight:700}
 .badge{display:inline-block;background:#eef4f7;border:1.5px solid var(--navy);color:var(--navy);border-radius:4px;padding:0 .45rem;font-size:.8rem;font-weight:700;margin-right:.4rem}
 :focus-visible{outline:3px solid #1d4ed8!important;outline-offset:2px}
+::selection{background:#cfe9e6;color:var(--ink)}
 .kpi .v{overflow-wrap:anywhere}
 [data-testid="stMetricValue"],[data-testid="stMetricValue"] *,[data-testid="stMetricLabel"],[data-testid="stMetricLabel"] *{
   white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:anywhere}
 [data-testid="stMetricValue"]{font-size:1.5rem}
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"]{font-size:.8rem}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 </style>"""
 
 
@@ -149,7 +165,7 @@ def conclusion_line(d, sc) -> str:
 
 def howto(*lines: str) -> None:
     """페이지 제목 바로 아래 '읽는 법' 블록. 이 화면이 답하는 것·먼저 볼 숫자·좋음/나쁨을 2~3줄로 적는다."""
-    with st.expander("이 화면 읽는 법", expanded=True):
+    with st.expander("이 화면 읽는 법", expanded=False):
         for ln in lines:
             st.markdown(f"- {ln}")
 

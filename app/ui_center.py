@@ -46,7 +46,7 @@ DEFAULTS_BY_CENTER = {
     "B": {"A": (100, 800_000), "B": (60, 300_000)},
     "C": {"A": (450, 3_600_000), "B": (350, 1_500_000)},
 }
-BAR_COLORS = {"기준": "#8a94a6", "안 A": "#3b78c2", "안 B": "#0f9d8f"}  # 색은 안(entity)을 따르고, 값은 막대 위 숫자로도 표시
+BAR_COLORS = {"기준": "#6b7587", "안 A": "#3b78c2", "안 B": "#0f9d8f"}  # 색은 안(entity)을 따르고, 값은 막대 위 숫자로도 표시
 
 
 def pct(x) -> str:
@@ -181,7 +181,7 @@ def _bar(df: pd.DataFrame, col: str, title: str) -> alt.Chart:
     bars = base.mark_bar(cornerRadiusEnd=4, size=48).encode(
         color=alt.Color("안:N", scale=alt.Scale(domain=list(BAR_COLORS), range=list(BAR_COLORS.values())), legend=None),
         tooltip=["안", col])
-    labels = base.mark_text(dy=-8, fontSize=13, fontWeight="bold", color="#8b94a3").encode(text=alt.Text(f"{col}:Q", format=",.1f" if col.startswith("월") else ",d"))
+    labels = base.mark_text(dy=-8, fontSize=13, fontWeight="bold", color="#596579").encode(text=alt.Text(f"{col}:Q", format=",.1f" if col.startswith("월") else ",d"))
     return (bars + labels).properties(height=220, title=alt.TitleParams(title, anchor="start", fontSize=13))
 
 

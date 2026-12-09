@@ -19,13 +19,14 @@ if ok:
             f"정시 출고율 {U.pct(ot)}(목표 {U.pct(tg)}).",
             f"좋음: 영업이익이 양수이고 전월보다 줄지 않음, 정시 출고율이 {U.pct(tg)} 이상. 나쁨: 붉은 '▼' 표시(적자·목표 미달).")
     st.markdown("> " + U.conclusion_line(d, sc))
-with st.container(border=True):
-    st.markdown("**시연 흐름 5단계** — 면접에서 이 순서로 보여 줍니다.")
-    for i, (col, (title, note, page)) in enumerate(zip(st.columns(5), U.DEMO_STEPS), 1):
-        col.markdown(f"**{i}. {title}**")
-        col.caption(note)
+with st.expander("시연 흐름 5단계 — 이 순서로 화면을 보여 줍니다", expanded=False):
+    st.markdown("**시연 흐름 5단계**")
+    for i, (title, note, page) in enumerate(U.DEMO_STEPS, 1):
+        c1, c2, c3 = st.columns([2, 5, 3], vertical_alignment="center")
+        c1.markdown(f"**{i}. {title}**")
+        c2.caption(note)
         if page:
-            col.page_link(page[0], label=page[1])
+            c3.page_link(page[0], label=page[1])
 if ok:
     U.kpi_cards(d, ctx["prev"])
 
