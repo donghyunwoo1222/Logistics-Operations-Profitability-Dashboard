@@ -15,8 +15,8 @@ if ctx is None:
 d, sc = ctx["d"], ctx["scope"]
 U.howto("이 화면이 답하는 것: 어느 센터가 정시 출고 목표에 못 미치고, 어느 고객이 적자인지.",
         "먼저 볼 것: 센터 표에서 '▼ 미달' 행, 고객 표에서 '▼ 적자' 행. 고객 표는 이익률이 낮은 순이라 맨 위가 가장 급합니다.",
-        "'상세 보기'는 그 센터(지연 페이지로 이동)나 고객만 골라 보는 버튼입니다. 월은 그대로입니다.",
-        U.conclusion_line(d))
+        "'상세 보기'는 그 센터(지연 페이지로 이동)나 고객만 골라 보는 버튼입니다. 월은 그대로입니다.")
+st.markdown("> " + U.conclusion_line(d, sc))
 U.kpi_cards(d, ctx["prev"], only=("profit", "margin", "ontime"))
 
 if st.session_state.pop("go_delay", False):  # 센터 상세 보기를 눌렀으면 지연 페이지로 옮겨 간다(필터는 콜백이 이미 바꿨다)

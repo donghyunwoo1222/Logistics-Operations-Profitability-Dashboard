@@ -132,6 +132,57 @@ def test_overview_shows_trend_with_assumption_label():
     assert "가정" in t and "인과" in t
 
 
+def test_confirmed_data_wins_over_assumed_rows_on_overlap(conn):
+    """가정 표에 확정 데이터가 있는 달의 행이 섞여도 확정이 이긴다(가정이 확정을 덮지 않는다)."""
+    conn.execute("INSERT INTO trend_assumption VALUES ('2026-11','C','D',100,50,1000000,2000000)")
+    nov = {m["month"]: m for m in calc.get_trend(conn)["data"]["months"]}["2026-11"]
+    assert nov["assumed"] is False and nov["centers"]["C"]["target"] == 6500 and nov["customers"]["D"]["profit"] == -15 * M
+
+
+def test_trend_frames_skip_months_without_detail_and_fill_gaps():
+    import pandas as pd
+    from app import ui_common as U
+    months = [
+        {"month": "2026-06", "assumed": False, "centers": None, "customers": None},
+        {"month": "2026-08", "assumed": True, "centers": {"A": {"rate": 0.98}}, "customers": {"A": {"profit": 1 * M}}},
+        {"month": "2026-09", "assumed": True, "centers": {"A": {"rate": None}, "B": {"rate": 0.9}},
+         "customers": {"A": {"profit": 2 * M}, "B": {"profit": -1 * M}}},
+    ]
+    f = U.trend_frames(months)
+    assert list(f["rate"].columns) == ["A센터", "B센터"] and list(f["profit"].columns) == ["고객 A", "고객 B"]
+    assert list(f["rate"].index) == ["2026-08 (가정)", "2026-09 (가정)"] and f["assumed"] == ["2026-08 (가정)", "2026-09 (가정)"]
+    assert f["rate"].loc["2026-08 (가정)", "A센터"] == pytest.approx(98.0)
+    assert pd.isna(f["rate"].loc["2026-08 (가정)", "B센터"]) and pd.isna(f["rate"].loc["2026-09 (가정)", "A센터"])  # 없음/None 은 빈칸
+    assert f["profit"].loc["2026-09 (가정)", "고객 B"] == pytest.approx(-1.0)
+
+
+def test_trend_frames_none_when_no_detail_month():
+    from app import ui_common as U
+    assert U.trend_frames([{"month": "2026-06", "assumed": False, "centers": None, "customers": None}]) is None
+    assert U.trend_frames([]) is None
+
+
+def test_trend_chart_builds_with_gaps():
+    from app import ui_common as U
+    f = U.trend_frames(calc.get_trend(seed_conn())["data"]["months"])
+    for df, title in ((f["rate"], "%"), (f["profit"], "백만원")):
+        assert U.trend_chart(df, title, f["assumed"]).to_dict()["layer"]
+
+
+def seed_conn():
+    c = db.connect(":memory:")
+    db.init_schema(c)
+    seed.seed(c)
+    return c
+
+
+def test_assumption_caption_has_no_markdown_strikethrough():
+    """회귀: '8~10월 … 6~7월'처럼 ~ 가 둘 이상이면 마크다운이 취소선으로 바꿔 '가정' 문구를 지워 버린다."""
+    at = app_at("overview")
+    cap = [c.value for c in at.caption if "가정값" in c.value]
+    assert cap and all("~" not in c for c in cap)
+
+
 def test_overview_filter_no_data_behaviour_unchanged():
     at = app_at("overview", month="2026-10", center="C")
     assert "자료 없음" in " ".join(w.value for w in at.warning)

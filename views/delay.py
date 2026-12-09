@@ -21,7 +21,7 @@ if dc == U.ALL:
     st.stop()
 res = calc.get_center_delay(conn, month, dc)
 if res["status"] == "ok":
-    st.markdown(ui_center.delay_conclusion(U.CENTER_NAMES[dc], res["data"]))
+    st.markdown("> " + ui_center.delay_conclusion(U.CENTER_NAMES[dc], res["data"], month))
 if not ui_center.render_center_cards(conn, month, dc):
     st.stop()
 t_cause, t_plan = st.tabs(["지연 원인·주문", "개선안 A/B 비교"])

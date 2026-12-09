@@ -17,8 +17,8 @@ ot, tg = d["on_time"]["rate"], d["on_time"]["target_rate"]
 U.howto("이 화면이 답하는 것: 이번 달 장사가 남았는지, 약속한 정시 출고를 지켰는지.",
         f"먼저 볼 숫자: 영업이익 {U.fm(d['operating_profit'])}백만원(= 매출 {U.fm(d['revenue'])} − 운영비 {U.fm(d['opex'])})과 "
         f"정시 출고율 {U.pct(ot)}(목표 {U.pct(tg)}).",
-        f"좋음: 영업이익이 양수이고 전월보다 줄지 않음, 정시 출고율이 {U.pct(tg)} 이상. 나쁨: 붉은 '▼' 표시(적자·목표 미달).",
-        U.conclusion_line(d))
+        f"좋음: 영업이익이 양수이고 전월보다 줄지 않음, 정시 출고율이 {U.pct(tg)} 이상. 나쁨: 붉은 '▼' 표시(적자·목표 미달).")
+st.markdown("> " + U.conclusion_line(d, sc))
 with st.container(border=True):
     st.markdown("**시연 흐름 5단계** — 면접에서 이 순서로 보여 줍니다.")
     for col, (title, note, page) in zip(st.columns(5), [
@@ -52,24 +52,20 @@ else:
 
 st.subheader("월별 추세: 센터 정시율·고객 이익")
 tr = calc.get_trend(conn)
-if tr["status"] != "ok":
+fr = U.trend_frames(tr["data"]["months"]) if tr["status"] == "ok" else None
+if fr is None:
     st.info(U.NO_DATA)
 else:
-    st.caption("8~10월 센터·고객 분해는 **가정값**입니다(회사 합계는 확정값과 같습니다). 정시율과 고객 이익이 서로의 원인이라는 뜻이 아니며 "
-               "인과를 가정하지 않았습니다. 6~7월은 회사 합계만 있어 분해가 없고, 센터·고객 필터와 무관한 전체 추세입니다.")
-    det = [m for m in tr["data"]["months"] if m["centers"] and m["customers"]]
-    label = lambda m: f"{m['month']} (가정)" if m["assumed"] else m["month"]
-    rate = pd.DataFrame({f"{c}센터": [m["centers"][c]["rate"] * 100 for m in det] for c in sorted(det[0]["centers"])},
-                        index=[label(m) for m in det])
-    profit = pd.DataFrame({f"고객 {c}": [m["customers"][c]["profit"] / 1e6 for m in det] for c in sorted(det[0]["customers"])},
-                          index=[label(m) for m in det])
+    st.caption("8월부터 10월까지의 센터·고객 분해는 **가정값**입니다(회사 합계는 확정값과 같습니다). 차트의 ◆ 점과 '(가정)' 라벨이 가정이고 ● 점이 확정입니다. "
+               "정시율과 고객 이익이 서로의 원인이라는 뜻이 아니며 인과를 가정하지 않았습니다. "
+               "6·7월은 회사 합계만 있어 분해가 없고, 센터·고객 필터와 무관한 전체 추세입니다.")
     left, right = st.columns(2)
     left.markdown("**센터별 정시 출고율(%)**")
-    left.line_chart(rate)
+    left.altair_chart(U.trend_chart(fr["rate"], "정시 출고율(%)", fr["assumed"]), width="stretch")
     right.markdown("**고객별 영업이익(백만원)**")
-    right.line_chart(profit)
+    right.altair_chart(U.trend_chart(fr["profit"], "영업이익(백만원)", fr["assumed"]), width="stretch")
     with st.expander("추세 원값 표"):
-        st.dataframe(rate.round(1).join(profit.round(1)), width="stretch")
+        st.dataframe(fr["rate"].round(1).join(fr["profit"].round(1)), width="stretch")
 
 st.subheader("월간 리포트")
 with st.container(border=True):

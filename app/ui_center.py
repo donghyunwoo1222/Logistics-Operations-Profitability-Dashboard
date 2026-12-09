@@ -21,15 +21,15 @@ PAGE_SIZE = 50
 PROCESS_KO = {"picking": "피킹", "packing": "포장", "dispatch": "배차"}
 
 
-def delay_conclusion(name: str, d: dict) -> str:
-    """센터 지연 결론 한 줄. 값은 calc.get_center_delay 결과(d)에서만 가져온다."""
-    s = (f"**결론:** {name}의 정시 출고율은 {ui_common.pct(d['on_time_rate'])}로 목표 {ui_common.tgt(d['target_rate'])} "
+def delay_conclusion(name: str, d: dict, month: str) -> str:
+    """센터 지연 결론 한 줄. 값은 calc.get_center_delay 결과(d)에서만 가져온다. 모르는 원인 이름도 죽지 않고 그대로 보여 준다."""
+    s = (f"**결론:** {month} {name}의 정시 출고율은 {ui_common.pct(d['on_time_rate'])}로 목표 {ui_common.tgt(d['target_rate'])} "
          + ("충족" if d["meets_target"] else "미달"))
     if not d["meets_target"]:
         s += f", 목표까지 정시 {d['gap_to_target']:,}건 부족"
     if d["delay_count"] and d["causes"]:
         top = max(d["causes"], key=lambda c: c["count"])
-        s += f". 지연 {d['delay_count']:,}건 중 가장 많은 원인은 '{CAUSE_LABEL_KO[top['cause']]}'({top['count']:,}건)"
+        s += f". 지연 {d['delay_count']:,}건 중 가장 많은 원인은 '{CAUSE_LABEL_KO.get(top['cause'], top['cause'])}'({top['count']:,}건)"
     return s + "입니다. 원인과 고객 적자의 관계는 단정하지 않습니다."
 SHIFT_KO = {"day": "주간", "evening": "저녁", "night": "야간"}
 STATUS_KO = {"confirmed": "확인됨", "unconfirmed": "미확인"}

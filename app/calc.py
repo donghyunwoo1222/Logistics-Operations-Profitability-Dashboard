@@ -140,7 +140,10 @@ def get_trend(conn: sqlite3.Connection) -> dict:
             continue
         d = s["data"]
         centers = customers = None
-        if month in assumed:
+        ops = conn.execute("SELECT center_id, SUM(target_cnt) t, SUM(ontime_cnt) o FROM monthly_ops "
+                           "WHERE service_month=? GROUP BY center_id", (month,)).fetchall()
+        is_assumed = month in assumed and not ops  # 확정 데이터가 있는 달은 가정 행이 섞여도 확정이 이긴다
+        if is_assumed:
             rows = conn.execute("SELECT center_id, customer_id, target_cnt, ontime_cnt, revenue_krw, opex_krw "
                                 "FROM trend_assumption WHERE service_month=?", (month,)).fetchall()
             centers, customers = {}, {}
@@ -151,8 +154,6 @@ def get_trend(conn: sqlite3.Connection) -> dict:
                 customers[r["customer_id"]] = {"revenue": r["revenue_krw"], "opex": r["opex_krw"],
                                                "profit": r["revenue_krw"] - r["opex_krw"]}
         else:
-            ops = conn.execute("SELECT center_id, SUM(target_cnt) t, SUM(ontime_cnt) o FROM monthly_ops "
-                               "WHERE service_month=? GROUP BY center_id", (month,)).fetchall()
             if ops:
                 centers = {r["center_id"]: {"target": r["t"], "ontime": r["o"]} for r in ops}
             if d["customers"]:
@@ -161,7 +162,7 @@ def get_trend(conn: sqlite3.Connection) -> dict:
         for c in (centers or {}).values():
             c["rate"] = c["ontime"] / c["target"] if c["target"] else None
         out.append({"month": month, "revenue": d["revenue"], "opex": d["opex"], "profit": d["operating_profit"],
-                    "assumed": month in assumed, "centers": centers, "customers": customers})
+                    "assumed": is_assumed, "centers": centers, "customers": customers})
     if not out:
         return no_data("월별 원장 자료 없음")
     return ok({"months": out, "assumed_months": sorted(assumed)})

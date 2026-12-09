@@ -21,31 +21,49 @@ def _d(conn, month, center=None, customer=None):
     return calc.get_month_summary(conn, month, center, customer)["data"]
 
 
+def _sc(month, center=None, customer=None):
+    return U.Scope(month, center, customer)
+
+
 def test_conclusion_line_nov_company(conn):
-    line = U.conclusion_line(_d(conn, "2026-11"))
-    assert line.startswith("결론:")
+    line = U.conclusion_line(_d(conn, "2026-11"), _sc("2026-11"))
+    assert line.startswith("결론:") and "2026-11 센터 전체·고객 전체 기준" in line  # 월과 범위를 밝힌다
     for s in ("영업이익 54백만원", "전월 대비 -10.0%", "정시 출고율 96.3%", "목표 97% 미달", "적자 고객 D"):
         assert s in line
     assert "단정하지 않" in line  # 원인을 단정하지 않는다
 
 
 def test_conclusion_line_follows_the_selected_scope(conn):
-    c = U.conclusion_line(_d(conn, "2026-11", center="C"))
-    assert "정시 출고율 90.5%" in c and "적자 고객 D" in c
-    a = U.conclusion_line(_d(conn, "2026-11", center="A"))
+    c = U.conclusion_line(_d(conn, "2026-11", center="C"), _sc("2026-11", "C"))
+    assert "영남권 C" in c and "정시 출고율 90.5%" in c and "적자 고객 D" in c
+    a = U.conclusion_line(_d(conn, "2026-11", center="A"), _sc("2026-11", "A"))
     assert "충족" in a and "적자" not in a  # 충족·적자 없음이면 그 문구가 나오지 않는다
 
 
-def test_conclusion_line_company_only_month_has_no_detail_claims(conn):
-    line = U.conclusion_line(_d(conn, "2026-10"))
-    assert "영업이익 60백만원" in line
-    assert "정시 출고율" not in line and "적자 고객" not in line  # 없는 자료를 지어내지 않는다
+def test_conclusion_line_company_only_month_exact_sentence(conn):
+    line = U.conclusion_line(_d(conn, "2026-10"), _sc("2026-10"))
+    assert line == ("결론: 2026-10 센터 전체·고객 전체 기준 영업이익 60백만원(전월 대비 -7.7%). "
+                    "원인은 단정하지 않고 아래에서 좁혀 봅니다.")  # 없는 자료(정시율·적자 고객)는 말하지 않는다
 
 
 def test_conclusion_numbers_come_from_calc(conn):
     d = _d(conn, "2026-11")
-    line = U.conclusion_line(d)
+    line = U.conclusion_line(d, _sc("2026-11"))
     assert U.fm(d["operating_profit"]) in line and U.pct(d["on_time"]["rate"]) in line
+
+
+def test_delay_conclusion_when_target_met_and_unknown_cause():
+    from app import ui_center
+    d = {"on_time_rate": 0.98, "target_rate": 0.97, "meets_target": True, "gap_to_target": 0, "delay_count": 10,
+         "causes": [{"cause": "never_seen", "count": 10}]}
+    s = ui_center.delay_conclusion("A센터", d, "2026-11")
+    assert "충족" in s and "부족" not in s and "never_seen" in s and "2026-11" in s  # 모르는 원인도 죽지 않는다
+
+
+def test_settlement_counts_add_up(conn):
+    from app import settlement
+    d = settlement.reconcile_settlement(conn, "2026-11")["data"]
+    assert d["matched"] + len(d["mismatches"]) + len(d["held"]) == len(d["lines"])
 
 
 # --- 화면 ---------------------------------------------------------------------------
