@@ -166,7 +166,8 @@ def get_trend(conn: sqlite3.Connection) -> dict:
         out.append({"month": month, "revenue": d["revenue"], "opex": d["opex"], "profit": d["operating_profit"],
                     "assumed": is_assumed, "centers": centers, "customers": customers})
     if not out:
-        return no_data("월별 원장 자료 없음")
+        why = "; ".join(f"{s['month']}: {s['reason']}" for s in skipped)
+        return no_data("월별 원장 자료 없음" + (f" ({why})" if why else ""))
     return ok({"months": out, "assumed_months": [m["month"] for m in out if m["assumed"]], "skipped": skipped})
 
 

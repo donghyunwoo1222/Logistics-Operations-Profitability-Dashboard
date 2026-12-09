@@ -48,19 +48,26 @@ else:
 st.subheader("월별 추세: 센터 정시율·고객 이익")
 tr = calc.get_trend(conn)
 fr = U.trend_frames(tr["data"]["months"]) if tr["status"] == "ok" else None
+if tr["status"] != "ok":
+    st.info(f"{U.NO_DATA}: {tr['reason']}")
+for sk in (tr["data"].get("skipped", []) if tr["status"] == "ok" else []):
+    st.caption(f"{sk['month']}: 월 요약을 만들지 못해 추세에서 뺐습니다({sk['reason']}).")
 if fr is None:
-    st.info(U.NO_DATA)
+    if tr["status"] == "ok":
+        st.info(U.NO_DATA)
 else:
-    for sk in tr["data"].get("skipped", []):
-        st.caption(f"{sk['month']}: 월 요약을 만들지 못해 추세에서 뺐습니다({sk['reason']}).")
-    st.caption("8월부터 10월까지의 센터·고객 분해는 **가정값**입니다(회사 합계는 확정값과 같습니다). 차트의 ◆ 점과 '(가정)' 라벨이 가정이고 ● 점이 확정입니다. "
+    am = ", ".join(tr["data"]["assumed_months"]) or "없음"
+    st.caption(f"센터·고객 분해 중 **가정값**인 달: {am}(회사 합계는 확정 원장 값입니다). 차트의 ◆ 점과 '(가정)' 라벨이 가정이고 ● 점이 확정입니다. "
                "정시율과 고객 이익이 서로의 원인이라는 뜻이 아니며 인과를 가정하지 않았습니다. "
                "6·7월은 회사 합계만 있어 분해가 없고, 센터·고객 필터와 월 선택과 무관한 전체 추세입니다.")
     left, right = st.columns(2)
     left.markdown("**센터별 정시 출고율(%)**")
-    left.altair_chart(U.trend_chart(fr["rate"], "정시 출고율(%)", fr["assumed"]), width="stretch")
     right.markdown("**고객별 영업이익(백만원)**")
-    right.altair_chart(U.trend_chart(fr["profit"], "영업이익(백만원)", fr["assumed"]), width="stretch")
+    for box, key, ytitle in ((left, "rate", "정시 출고율(%)"), (right, "profit", "영업이익(백만원)")):
+        if fr[key].empty:
+            box.info(U.NO_DATA)
+        else:
+            box.altair_chart(U.trend_chart(fr[key], ytitle, fr["assumed"]), width="stretch")
     with st.expander("추세 원값 표"):
         st.dataframe(fr["rate"].round(1).join(fr["profit"].round(1)), width="stretch")
 

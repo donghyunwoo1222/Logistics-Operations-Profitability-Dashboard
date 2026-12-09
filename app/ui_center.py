@@ -27,7 +27,7 @@ def delay_conclusion(name: str, d: dict, month: str) -> str:
          + ("충족" if d["meets_target"] else "미달"))
     if not d["meets_target"]:
         s += f", 목표까지 정시 {d['gap_to_target']:,}건 부족"
-    known = [c for c in d["causes"] if c["cause"] != "unknown"]  # '원인 미확인'은 원인이 아니라 확인 못 한 건수
+    known = [c for c in d["causes"] if c["cause"] != "unknown" and c["count"] > 0]  # '원인 미확인'은 원인이 아니라 확인 못 한 건수
     unk = sum(c["count"] for c in d["causes"] if c["cause"] == "unknown")
     if d["delay_count"] and known:
         top = max(known, key=lambda c: c["count"])

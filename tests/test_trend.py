@@ -221,3 +221,36 @@ def test_trend_frames_keep_each_chart_when_other_breakdown_missing():
 def test_overview_caption_says_trend_ignores_month_selection():
     at = app_at("overview", month="2026-07")
     assert any("월 선택과 무관" in c.value for c in at.caption)  # 캡션은 markdown 요소가 아니다
+
+
+def test_all_months_failed_keeps_reasons(conn, monkeypatch):
+    monkeypatch.setattr(calc, "get_month_summary", lambda c, m, *a, **k: {"status": "no_data", "reason": f"{m} 누락"})
+    r = calc.get_trend(conn)
+    assert r["status"] == "no_data" and "2026-09 누락" in r["reason"]
+
+
+def test_overview_shows_skipped_reason_even_without_any_chart(monkeypatch):
+    monkeypatch.setattr(calc, "get_trend", lambda c: {"status": "ok", "data": {
+        "months": [], "assumed_months": [], "skipped": [{"month": "2026-09", "reason": "운영비 누락"}]}})
+    at = app_at("overview")
+    assert any("2026-09" in c.value and "운영비 누락" in c.value for c in at.caption)
+
+
+def test_overview_caption_months_follow_calc_provenance(monkeypatch):
+    real = calc.get_trend
+
+    def fake(c):
+        r = real(c)
+        r["data"]["assumed_months"] = ["2026-09"]
+        return r
+    monkeypatch.setattr(calc, "get_trend", fake)
+    cap = " ".join(c.value for c in app_at("overview").caption)
+    assert "2026-09" in cap and "8월부터 10월까지" not in cap and "합계는 확정값과 같습니다" not in cap
+
+
+def test_overview_shows_no_data_note_for_empty_breakdown_chart(monkeypatch):
+    nov = {"month": "2026-11", "revenue": 1, "opex": 1, "profit": 0, "assumed": False,
+           "centers": {"A": {"target": 1, "ontime": 1, "rate": 1.0}}, "customers": None}
+    monkeypatch.setattr(calc, "get_trend", lambda c: {"status": "ok", "data": {"months": [nov], "assumed_months": [], "skipped": []}})
+    at = app_at("overview")
+    assert any("고객별 영업이익" in m.value for m in at.markdown) and any("자료 없음" in i.value for i in at.info)

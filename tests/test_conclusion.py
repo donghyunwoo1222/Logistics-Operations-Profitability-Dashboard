@@ -121,3 +121,12 @@ def test_demo_step_destinations():
     dest = {t: p for t, _, p in U.DEMO_STEPS}
     assert dest["개선안 비교"] == ("views/delay.py", "개선안 A/B 비교")  # A/B 탭은 센터 지연 화면에 있다
     assert dest["정산 확인"][0] == "views/settlement.py" and dest["문제 발견"] is None
+
+
+def test_delay_conclusion_ignores_zero_count_buckets_like_real_calc():
+    from app import ui_center
+    zero = [{"cause": c, "count": 0} for c in ("picking_wait", "packing_wait", "dispatch_delay")]
+    d = {"on_time_rate": 0.9, "target_rate": 0.97, "meets_target": False, "gap_to_target": 70, "delay_count": 615,
+         "causes": zero + [{"cause": "unknown", "count": 615}]}  # calc 는 0건 구간도 항상 돌려준다
+    s = ui_center.delay_conclusion("C센터", d, "2026-11")
+    assert "피킹" not in s and "가장 많은" not in s and "원인 미확인 615건" in s
