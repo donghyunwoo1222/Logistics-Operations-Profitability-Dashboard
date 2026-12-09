@@ -107,3 +107,12 @@ def test_filtered_overview_still_reports_failures_not_caused_by_the_filter(monke
     monkeypatch.setattr(calc, "get_month_summary", fake)
     caps = " ".join(c.value for c in app_at("overview", center="A").caption)
     assert "2026-09" in caps and "운영비 누락" in caps and "이 차트에서 뺐습니다" in caps
+
+
+def test_all_totals_month_with_customer_ledger_rows_keeps_customers_assumed(conn):
+    """합계(ALL) 행이 있는 달에 고객 원장 행이 섞여 있어도 합계와 대조되지 않았으므로 고객 이익은 가정 표 값이고 가정으로 표시한다."""
+    conn.execute("INSERT INTO monthly_ledger VALUES ('2026-10','D','revenue',1000)")
+    conn.execute("INSERT INTO monthly_ledger VALUES ('2026-10','D','transport',10)")
+    octo = {m["month"]: m for m in calc.get_trend(conn)["data"]["months"]}["2026-10"]
+    assert octo["customers_assumed"] is True
+    assert octo["customers"]["D"]["revenue"] != 1000

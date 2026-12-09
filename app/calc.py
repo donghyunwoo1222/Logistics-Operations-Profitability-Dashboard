@@ -129,13 +129,15 @@ def _change(cur, prev):
 def get_trend(conn: sqlite3.Connection) -> dict:
     """월별 추세. 회사 합계(매출·운영비·이익)는 항상 확정 원장에서, 센터·고객 분해는 있는 달만 돌려준다.
 
-    data: {months: [{month, revenue, opex, profit, assumed, failed, centers|None, customers|None}], assumed_months: [..], skipped: [{month, reason}]}
+    data: {months: [{month, revenue, opex, profit, assumed, centers_assumed, customers_assumed, failed, centers|None, customers|None}], assumed_months: [..], skipped: [{month, reason}]}
     - skipped: 월 요약이 실패한 달과 이유. 그 달도 months 에 failed=True 로 남기고 값은 전부 None(빈칸)이다: 가로축에서 빠져 선이 이어 붙는 것을 막는다.
     - assumed_months: 실제로 가정 분해를 보여 주는 달만.
     - centers: {센터: {target, ontime, rate}}, customers: {고객: {revenue, opex, profit}}. 분해가 없는 달은 None('자료 없음').
     - 센터 정시율(centers)과 고객 이익(customers)은 각각 확정 자료가 있으면 그것을, 없는 쪽만 trend_assumption 표의 **가정값**으로 채운다.
       centers_assumed / customers_assumed 가 분해별 출처이고 assumed 는 둘 중 하나라도 가정일 때 True. 시드에서는 8~10월이 둘 다 가정, 11월은 둘 다 확정.
     - 회사 합계(revenue/opex/profit)는 항상 확정 원장 값이다.
+    - 원장에 합계(ALL) 행이 있는 달은 월 요약이 고객 분해를 만들지 않으므로 고객 이익은 가정 표에서 채운다(합계와 대조되지 않은 배부를 확정으로 쓰지 않는다).
+    - 가정 표에만 있고 월별 원장에 없는 달은 failed=True 로 남기고 skipped 에 이유를 적는다. 가정 행이 없으면 customers 는 None(자료 없음).
     """
     assumed = {r[0] for r in conn.execute("SELECT DISTINCT service_month FROM trend_assumption")}
     out, skipped = [], []
