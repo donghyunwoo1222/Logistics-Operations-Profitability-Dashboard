@@ -58,7 +58,7 @@ if fr is None:
         st.info(U.NO_DATA)
 else:
     am = ", ".join(tr["data"]["assumed_months"]) or "없음"
-    nd = [int(m["month"][5:]) for m in tr["data"]["months"] if not m["centers"] and not m["customers"]]
+    nd = [int(m["month"][5:]) for m in tr["data"]["months"] if not m.get("failed") and not m["centers"] and not m["customers"]]
     nd_txt = f"{'·'.join(map(str, nd))}월은 회사 합계만 있어 분해가 없고, " if nd else ""
     st.caption(f"센터·고객 분해 중 **가정값**인 달: {am}(회사 합계는 확정 원장 값입니다). 차트의 ◆ 점과 '(가정)' 라벨이 가정이고 ● 점이 확정입니다. "
                "정시율과 고객 이익이 서로의 원인이라는 뜻이 아니며 인과를 가정하지 않았습니다. "
