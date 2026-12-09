@@ -8,6 +8,8 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 
+import altair as alt
+import pandas as pd
 import streamlit as st
 
 from app import calc, db, seed
@@ -70,6 +72,63 @@ def tgt(rate) -> str:
 
 def signed_pct(x) -> str:
     return "전월 대비 —" if x is None else f"전월 대비 {x * 100:+.1f}%"
+
+
+def trend_frames(months):
+    """calc.get_trend 의 months 를 차트용 표로 바꾼다(단위 환산만: 비율→%, 원→백만원). 분해가 있는 달만 쓰고, 없는 값은 빈칸(NaN).
+
+    돌려주는 값: {rate: 센터별 정시율(%), profit: 고객별 영업이익(백만원), assumed: 가정인 달의 행 이름}. 분해가 있는 달이 없으면 None.
+    """
+    det = [m for m in months if m["centers"] and m["customers"]]
+    if not det:
+        return None
+    label = lambda m: f"{m['month']} (가정)" if m["assumed"] else m["month"]  # noqa: E731
+    nan = float("nan")
+    idx = [label(m) for m in det]
+    cs = sorted({c for m in det for c in m["centers"]})
+    us = sorted({u for m in det for u in m["customers"]})
+
+    def rate(m, c):
+        r = (m["centers"].get(c) or {}).get("rate")
+        return nan if r is None else r * 100
+
+    def profit(m, u):
+        p = (m["customers"].get(u) or {}).get("profit")
+        return nan if p is None else p / 1e6
+
+    return {"rate": pd.DataFrame({f"{c}센터": [rate(m, c) for m in det] for c in cs}, index=idx),
+            "profit": pd.DataFrame({f"고객 {u}": [profit(m, u) for m in det] for u in us}, index=idx),
+            "assumed": [label(m) for m in det if m["assumed"]]}
+
+
+def trend_chart(df, ytitle: str, assumed):
+    """월별 추세 선 차트. 가정인 달은 점 모양(◆)과 x 라벨('(가정)')로 확정(●)과 구분한다. 세로축은 0 에 맞추지 않는다(변화가 보이게)."""
+    src = df.reset_index(names="월").melt("월", var_name="계열", value_name="값")
+    src["구분"] = src["월"].map(lambda m: "가정" if m in assumed else "확정")
+    x = alt.X("월:N", sort=None, title=None, axis=alt.Axis(labelAngle=-30, labelLimit=140, labelOverlap=False))
+    y = alt.Y("값:Q", title=ytitle, scale=alt.Scale(zero=False, nice=True))
+    color = alt.Color("계열:N", title=None)
+    line = alt.Chart(src).mark_line().encode(x=x, y=y, color=color)
+    pts = alt.Chart(src).mark_point(size=70, filled=True).encode(
+        x=x, y=y, color=color, shape=alt.Shape("구분:N", title=None, scale=alt.Scale(domain=["확정", "가정"], range=["circle", "diamond"])))
+    return (line + pts).properties(height=260)
+
+
+def conclusion_line(d, sc) -> str:
+    """선택한 월·범위(sc)의 결론 한 줄. 숫자·판정은 전부 calc 결과(d)에서 가져오고 여기서 새로 계산하지 않는다.
+    없는 자료(정시율·고객 이익)는 말하지 않는다. 원인은 단정하지 않는다."""
+    where = f"{sc.month} {CENTER_NAMES.get(sc.center, '센터 전체')}·{'고객 ' + sc.customer if sc.customer else '고객 전체'} 기준"
+    mom, ot = d["mom"], d["on_time"]
+    profit = f"영업이익 {fm(d['operating_profit'])}백만원"
+    if mom["available"] and mom["profit_change"] is not None:
+        profit += f"({signed_pct(mom['profit_change'])})"
+    parts = [profit]
+    if ot["rate"] is not None:
+        parts.append(f"정시 출고율 {pct(ot['rate'])}로 목표 {tgt(ot['target_rate'])} {'충족' if ot['meets_target'] else '미달'}")
+    loss = [c["customer"] for c in d["customers"] if c["profit"] < 0]
+    if loss:
+        parts.append("적자 고객 " + ", ".join(loss))
+    return f"결론: {where} " + ", ".join(parts) + ". 원인은 단정하지 않고 아래에서 좁혀 봅니다."
 
 
 def howto(*lines: str) -> None:

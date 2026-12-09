@@ -39,6 +39,20 @@ CREATE TABLE IF NOT EXISTS monthly_ledger (
   PRIMARY KEY (service_month, scope, item)
 );
 
+-- 8~10월 센터·고객 분해. **전부 가정값**이며 확정 표(monthly_ledger·monthly_ops)가 아니다: 둘을 섞지 않는다(AC-002, 확정값과 시나리오 분리).
+-- 월별 revenue_krw·opex_krw 합계는 monthly_ledger 의 회사 합계(ALL)와 원 단위까지 같도록 seed 가 맞추고 테스트가 확인한다.
+-- 비용 항목(인건비·운송비·기타)과 공통비는 나누지 않았다. 추세(정시율·이익)를 보는 용도다.
+CREATE TABLE IF NOT EXISTS trend_assumption (
+  service_month TEXT NOT NULL CHECK (service_month GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]'),
+  center_id     TEXT NOT NULL REFERENCES center(center_id),
+  customer_id   TEXT NOT NULL REFERENCES customer(customer_id),
+  target_cnt    INTEGER NOT NULL CHECK (target_cnt > 0),
+  ontime_cnt    INTEGER NOT NULL CHECK (ontime_cnt >= 0 AND ontime_cnt <= target_cnt),
+  revenue_krw   INTEGER NOT NULL CHECK (revenue_krw >= 0),
+  opex_krw      INTEGER NOT NULL CHECK (opex_krw >= 0),
+  PRIMARY KEY (service_month, customer_id)
+);
+
 -- 유효 계약 단가. valid_to 의 '9999-12-31' 은 종료일 없음. 양 끝 날짜 포함.
 CREATE TABLE IF NOT EXISTS contract_rate (
   rate_id        INTEGER PRIMARY KEY,

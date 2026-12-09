@@ -4,7 +4,7 @@
 
 > **가상 데이터 고지.** 모든 거래·고객·센터·비용·실적·환율은 가상이며 실제 회사 데이터와 무관합니다. 효과 수치는 명시한 가정에 기반한 시뮬레이션이고 실제 절감 실적이 아닙니다.
 
-문서: 계획 `docs/PLAN.md` · 인수 기준 `docs/AC.md` · 한 장 요약 `docs/SUMMARY_A4.md` · 시연 대본 `docs/DEMO_SCRIPT_A.md`, `docs/DEMO_SCRIPT_B.md` · AI 설계 `docs/AI_DESIGN.md` · 배포 안내(초안) `docs/DEPLOY.md` · 작업 기록 `docs/TIL/`
+문서: 계획 `docs/PLAN.md` · 인수 기준 `docs/AC.md` · 한 장 요약 `docs/SUMMARY_A4.md` · 시연 대본 `docs/DEMO_SCRIPT_A.md`, `docs/DEMO_SCRIPT_B.md` · AI 설계 `docs/AI_DESIGN.md` · 8~10월 추세 가정 `docs/TREND_ASSUMPTIONS.md` · 배포 안내 `docs/DEPLOY.md` · 작업 기록 `docs/TIL/`
 
 배포 링크(Streamlit Community Cloud, Python 3.12, AI 꺼짐): https://logistics-operations-profitability-dashboard-cnrverqptpxwksxv9.streamlit.app/ · 시연 영상: 아직 없음(`docs/DEPLOY.md` 참고).
 
@@ -82,7 +82,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-작성 시점 기준 454개 통과, 1개 건너뜀(실행 환경 Python 3.14, streamlit 1.68, pytest 9.2). 계산(`calc`)·정산·지연·시나리오·월간 보고서·숫자 가드·AI 층(가짜 모델, 네트워크 없음)과 화면 렌더(Streamlit 테스트 도구)를 다룹니다. UI PR 병합 뒤에는 개수가 달라지므로 다시 확인해야 합니다.
+작성 시점 기준 486개 통과, 1개 건너뜀(실행 환경 Python 3.14, streamlit 1.68, pytest 9.2). 계산(`calc`)·정산·지연·시나리오·월간 보고서·숫자 가드·AI 층(가짜 모델, 네트워크 없음)과 화면 렌더(Streamlit 테스트 도구)를 다룹니다. UI PR 병합 뒤에는 개수가 달라지므로 다시 확인해야 합니다.
 
 ## 폴더 구조
 

@@ -19,6 +19,9 @@ dc = st.session_state.delay_center
 if dc == U.ALL:
     st.info("센터를 고르면 지연 원인과 주문 목록을 보여 줍니다. '고객·센터 분석'의 상세 보기로도 열립니다.")
     st.stop()
+res = calc.get_center_delay(conn, month, dc)
+if res["status"] == "ok":
+    st.markdown("> " + ui_center.delay_conclusion(U.CENTER_NAMES[dc], res["data"], month))
 if not ui_center.render_center_cards(conn, month, dc):
     st.stop()
 t_cause, t_plan = st.tabs(["지연 원인·주문", "개선안 A/B 비교"])

@@ -44,6 +44,19 @@ COMMON_LEDGER = [("A", "labor", 5), ("B", "other", 3)]
 OLD_LEDGER = {"2026-06": (365, 310), "2026-07": (382, 322), "2026-08": (400, 338),
               "2026-09": (425, 360), "2026-10": (445.5, 385.5)}
 
+# 8~10월 센터·고객 분해(**전부 가정**, trend_assumption 표). 확정 표가 아니라 monthly_ledger/monthly_ops 에는 넣지 않는다(AC-002).
+# (월, 센터, 고객, 정시 대상 건수, 정시 건수, 매출, 운영비 백만원). 월별 매출·운영비 합계는 OLD_LEDGER 와 같고 테스트가 확인한다.
+# 추세 모양은 보여 주기 위한 가정이다: A·B 정시율은 거의 평탄, C센터는 완만히 하락. 고객 D 이익은 일부러 정시율과 따로 움직이게
+# 했다(8월 -6, 9월 +1, 10월 -4). 지연이 적자의 원인이라는 인과를 만들지 않기 위해서다.
+TREND_ASSUMED = [
+    ("2026-08", "A", "A", 11800, 11564, 142, 116), ("2026-08", "B", "B", 8200, 8069, 112, 90),
+    ("2026-08", "C", "C", 3500, 3255, 86, 66), ("2026-08", "C", "D", 2800, 2604, 60, 66),
+    ("2026-09", "A", "A", 11900, 11662, 152, 124), ("2026-09", "B", "B", 8300, 8167, 118, 98),
+    ("2026-09", "C", "C", 3550, 3266, 94, 78), ("2026-09", "C", "D", 2850, 2622, 61, 60),
+    ("2026-10", "A", "A", 11950, 11711, 160, 130), ("2026-10", "B", "B", 8400, 8266, 124, 105),
+    ("2026-10", "C", "C", 3600, 3276, 100.5, 85.5), ("2026-10", "C", "D", 2900, 2639, 61, 65),
+]
+
 SHIFTS = ["day", "evening", "night"]
 SHIFT_W = [50, 35, 15]
 CUTOFF_HOUR = {"day": 12, "evening": 18, "night": 23}
@@ -58,7 +71,7 @@ PLANTED_ERRORS = [
 ]
 PLANTED_COUNTS = {"missing_rate": 2, "unit_mismatch": 2, "duplicate": 3}
 
-_TABLES = ["notification", "extra_freight", "shipment_leg", "shipment", "global_assumption", "billing_line", "service_actual", "contract_rate", "orders", "monthly_ops",
+_TABLES = ["trend_assumption", "notification", "extra_freight", "shipment_leg", "shipment", "global_assumption", "billing_line", "service_actual", "contract_rate", "orders", "monthly_ops",
            "monthly_ledger", "fx_snapshot", "partner", "customer", "center"]
 
 
@@ -176,6 +189,8 @@ def seed(conn):
         for month, (rev, opex) in OLD_LEDGER.items():
             conn.execute("INSERT INTO monthly_ledger VALUES (?,'ALL','revenue',?)", (month, int(rev * M)))
             conn.execute("INSERT INTO monthly_ledger VALUES (?,'ALL','opex',?)", (month, int(opex * M)))
+        conn.executemany("INSERT INTO trend_assumption VALUES (?,?,?,?,?,?,?)",
+                         [(m, ce, cu, t, o, round(rev * M), round(opx * M)) for m, ce, cu, t, o, rev, opx in TREND_ASSUMED])
         _settlement(conn)
         _global_case(conn)
         # 감사 로그는 지울 수 없으므로 seed 가 비우지 않는다. 표지 행은 한 번만 넣는다.

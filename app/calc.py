@@ -124,6 +124,50 @@ def _change(cur, prev):
     return (cur - prev) / prev if prev is not None and prev > 0 else None  # 전월 0 이하·누락이면 증감률 없음
 
 
+def get_trend(conn: sqlite3.Connection) -> dict:
+    """월별 추세. 회사 합계(매출·운영비·이익)는 항상 확정 원장에서, 센터·고객 분해는 있는 달만 돌려준다.
+
+    data: {months: [{month, revenue, opex, profit, assumed, centers|None, customers|None}], assumed_months: [..]}
+    - centers: {센터: {target, ontime, rate}}, customers: {고객: {revenue, opex, profit}}. 분해가 없는 달은 None('자료 없음').
+    - assumed=True 인 달(8~10월)의 분해는 trend_assumption 표의 **가정값**이다. 회사 합계는 확정값이고 분해 합과 같다.
+    - 11월 분해는 확정 데이터(monthly_ops·원장 배부)이며 assumed=False.
+    """
+    assumed = {r[0] for r in conn.execute("SELECT DISTINCT service_month FROM trend_assumption")}
+    out = []
+    for (month,) in conn.execute("SELECT DISTINCT service_month FROM monthly_ledger ORDER BY 1").fetchall():
+        s = get_month_summary(conn, month)
+        if s["status"] != "ok":
+            continue
+        d = s["data"]
+        centers = customers = None
+        ops = conn.execute("SELECT center_id, SUM(target_cnt) t, SUM(ontime_cnt) o FROM monthly_ops "
+                           "WHERE service_month=? GROUP BY center_id", (month,)).fetchall()
+        is_assumed = month in assumed and not ops  # 확정 데이터가 있는 달은 가정 행이 섞여도 확정이 이긴다
+        if is_assumed:
+            rows = conn.execute("SELECT center_id, customer_id, target_cnt, ontime_cnt, revenue_krw, opex_krw "
+                                "FROM trend_assumption WHERE service_month=?", (month,)).fetchall()
+            centers, customers = {}, {}
+            for r in rows:
+                c = centers.setdefault(r["center_id"], {"target": 0, "ontime": 0})
+                c["target"] += r["target_cnt"]
+                c["ontime"] += r["ontime_cnt"]
+                customers[r["customer_id"]] = {"revenue": r["revenue_krw"], "opex": r["opex_krw"],
+                                               "profit": r["revenue_krw"] - r["opex_krw"]}
+        else:
+            if ops:
+                centers = {r["center_id"]: {"target": r["t"], "ontime": r["o"]} for r in ops}
+            if d["customers"]:
+                customers = {c["customer"]: {"revenue": c["revenue"], "opex": c["opex"], "profit": c["profit"]}
+                             for c in d["customers"]}
+        for c in (centers or {}).values():
+            c["rate"] = c["ontime"] / c["target"] if c["target"] else None
+        out.append({"month": month, "revenue": d["revenue"], "opex": d["opex"], "profit": d["operating_profit"],
+                    "assumed": is_assumed, "centers": centers, "customers": customers})
+    if not out:
+        return no_data("월별 원장 자료 없음")
+    return ok({"months": out, "assumed_months": sorted(assumed)})
+
+
 def get_center_delay(conn: sqlite3.Connection, month: str, center: str) -> dict:
     """센터 지연 현황.
 
