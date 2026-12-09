@@ -76,9 +76,10 @@ else:
         if fr[key].isna().all(axis=None):  # 빈 표·전부 빈칸이면 빈 차트 대신 안내
             box.info(U.NO_DATA)
         else:
-            box.altair_chart(U.trend_chart(fr[key], ytitle, fr["assumed"]), width="stretch")
+            box.altair_chart(U.trend_chart(fr[key], ytitle, fr[key + "_assumed"]), width="stretch")
     with st.expander("추세 원값 표"):
-        st.dataframe(fr["rate"].round(1).join(fr["profit"].round(1)), width="stretch")
+        st.dataframe(fr["rate"].round(1), width="stretch")
+        st.dataframe(fr["profit"].round(1), width="stretch")
 
 if ok:
     st.subheader("월간 리포트")

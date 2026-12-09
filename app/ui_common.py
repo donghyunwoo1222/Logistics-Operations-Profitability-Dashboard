@@ -94,9 +94,11 @@ def trend_frames(months):
         return None
     # 분해가 있는 첫·끝 달 사이는 빈 달도 가로축에 두어(값은 빈칸) 선이 끊겨 보이게 한다. 맨 앞·뒤의 빈 달만 뺀다.
     det = months[has.index(True): len(has) - has[::-1].index(True)]
-    label = lambda m: f"{m['month']} (가정)" if m["assumed"] else m["month"]  # noqa: E731
+    def label(m, key="assumed"):
+        return f"{m['month']} (가정)" if m.get(key, m["assumed"]) else m["month"]
     nan = float("nan")
-    idx = [label(m) for m in det]
+    idx_r = [label(m, "centers_assumed") for m in det]  # 분해마다 출처가 다를 수 있어 라벨을 따로 단다
+    idx_p = [label(m, "customers_assumed") for m in det]
     cs = sorted({c for m in det for c in (m["centers"] or {})})
     us = sorted({u for m in det for u in (m["customers"] or {})})
 
@@ -108,9 +110,11 @@ def trend_frames(months):
         p = ((m["customers"] or {}).get(u) or {}).get("profit")
         return nan if p is None else p / 1e6
 
-    return {"rate": pd.DataFrame({f"{c}센터": [rate(m, c) for m in det] for c in cs}, index=idx),
-            "profit": pd.DataFrame({f"고객 {u}": [profit(m, u) for m in det] for u in us}, index=idx),
-            "assumed": [label(m) for m in det if m["assumed"]]}
+    return {"rate": pd.DataFrame({f"{c}센터": [rate(m, c) for m in det] for c in cs}, index=idx_r),
+            "profit": pd.DataFrame({f"고객 {u}": [profit(m, u) for m in det] for u in us}, index=idx_p),
+            "assumed": [label(m) for m in det if m["assumed"]],
+            "rate_assumed": [label(m, "centers_assumed") for m in det if m.get("centers_assumed", m["assumed"])],
+            "profit_assumed": [label(m, "customers_assumed") for m in det if m.get("customers_assumed", m["assumed"])]}
 
 
 def trend_chart(df, ytitle: str, assumed):

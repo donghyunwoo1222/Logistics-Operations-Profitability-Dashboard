@@ -133,16 +133,19 @@ def get_trend(conn: sqlite3.Connection) -> dict:
     - skipped: 월 요약이 실패한 달과 이유. 그 달도 months 에 failed=True 로 남기고 값은 전부 None(빈칸)이다: 가로축에서 빠져 선이 이어 붙는 것을 막는다.
     - assumed_months: 실제로 가정 분해를 보여 주는 달만.
     - centers: {센터: {target, ontime, rate}}, customers: {고객: {revenue, opex, profit}}. 분해가 없는 달은 None('자료 없음').
-    - assumed=True 인 달(8~10월)의 분해는 trend_assumption 표의 **가정값**이다. 회사 합계는 확정값이고 분해 합과 같다.
-    - 11월 분해는 확정 데이터(monthly_ops·원장 배부)이며 assumed=False.
+    - 센터 정시율(centers)과 고객 이익(customers)은 각각 확정 자료가 있으면 그것을, 없는 쪽만 trend_assumption 표의 **가정값**으로 채운다.
+      centers_assumed / customers_assumed 가 분해별 출처이고 assumed 는 둘 중 하나라도 가정일 때 True. 시드에서는 8~10월이 둘 다 가정, 11월은 둘 다 확정.
+    - 회사 합계(revenue/opex/profit)는 항상 확정 원장 값이다.
     """
     assumed = {r[0] for r in conn.execute("SELECT DISTINCT service_month FROM trend_assumption")}
     out, skipped = [], []
-    for (month,) in conn.execute("SELECT DISTINCT service_month FROM monthly_ledger ORDER BY 1").fetchall():
-        s = get_month_summary(conn, month)
+    ledger_months = {r[0] for r in conn.execute("SELECT DISTINCT service_month FROM monthly_ledger")}
+    for month in sorted(ledger_months | assumed):  # 가정 표에만 있는 달도 조용히 사라지지 않게 함께 훑는다
+        s = get_month_summary(conn, month) if month in ledger_months else {"status": "no_data", "reason": "월별 원장에 이 달 자료가 없습니다"}
         if s["status"] != "ok":
             skipped.append({"month": month, "reason": s.get("reason")})  # 조용히 빼지 않고 이유를 남긴다
             out.append({"month": month, "revenue": None, "opex": None, "profit": None, "assumed": False,
+                        "centers_assumed": False, "customers_assumed": False,
                         "failed": True, "centers": None, "customers": None})  # 0 이 아니라 빈칸
             continue
         d = s["data"]
@@ -155,7 +158,7 @@ def get_trend(conn: sqlite3.Connection) -> dict:
         if d["customers"]:
             customers = {c["customer"]: {"revenue": c["revenue"], "opex": c["opex"], "profit": c["profit"]}
                          for c in d["customers"]}
-        is_assumed = False
+        centers_assumed = customers_assumed = False
         if month in assumed and (centers is None or customers is None):
             rows = conn.execute("SELECT center_id, customer_id, target_cnt, ontime_cnt, revenue_krw, opex_krw "
                                 "FROM trend_assumption WHERE service_month=?", (month,)).fetchall()
@@ -167,13 +170,15 @@ def get_trend(conn: sqlite3.Connection) -> dict:
                 a_customers[r["customer_id"]] = {"revenue": r["revenue_krw"], "opex": r["opex_krw"],
                                                  "profit": r["revenue_krw"] - r["opex_krw"]}
             if rows:
-                is_assumed = True
-                centers = a_centers if centers is None else centers
-                customers = a_customers if customers is None else customers
+                if centers is None:
+                    centers, centers_assumed = a_centers, True
+                if customers is None:
+                    customers, customers_assumed = a_customers, True
         for c in (centers or {}).values():
             c["rate"] = c["ontime"] / c["target"] if c["target"] else None
         out.append({"month": month, "revenue": d["revenue"], "opex": d["opex"], "profit": d["operating_profit"],
-                    "assumed": is_assumed, "failed": False, "centers": centers, "customers": customers})
+                    "assumed": centers_assumed or customers_assumed, "centers_assumed": centers_assumed,
+                    "customers_assumed": customers_assumed, "failed": False, "centers": centers, "customers": customers})
     if all(m["failed"] for m in out):
         why = "; ".join(f"{s['month']}: {s['reason']}" for s in skipped)
         return no_data("월별 원장 자료 없음" + (f" ({why})" if why else ""))

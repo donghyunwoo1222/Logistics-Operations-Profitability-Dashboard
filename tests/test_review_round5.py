@@ -27,6 +27,7 @@ def test_customer_provenance_is_independent_of_center_ops(conn):
     nov = {m["month"]: m for m in d["months"]}["2026-11"]
     assert nov["customers"]["D"]["profit"] == -15 * M  # 확정 원장 배부
     assert "2026-11" in d["assumed_months"]  # 센터 분해는 가정에서 왔으므로 가정으로 표시
+    assert nov["centers_assumed"] is True and nov["customers_assumed"] is False  # 출처는 분해별로 따로 알려 준다
 
 
 def test_trend_frames_keep_failed_edge_months():
@@ -45,7 +46,7 @@ def test_overview_explains_failed_month_in_financial_chart(monkeypatch):
         return {"status": "no_data", "reason": "운영비 누락"} if m == "2026-09" else real(c, m, *a, **k)
     monkeypatch.setattr(calc, "get_month_summary", fake)
     caps = " ".join(c.value for c in app_at("overview").caption)
-    assert "2026-09" in caps and "운영비 누락" in caps and "값을 빈칸으로" in caps and "추세에서 뺐습니다" not in caps
+    assert "2026-09" in caps and "운영비 누락" in caps and "값을 빈칸으로" in caps and "이 차트에서 뺐습니다" in caps and "추세에서 뺐습니다" not in caps
 
 
 def test_report_has_no_empty_hold_sentence_when_nothing_held(monkeypatch):
@@ -68,3 +69,29 @@ def test_no_doc_or_code_mentions_old_settlement_tab_name():
     for rel in ("docs/DEMO_SCRIPT_A.md", "views/settlement.py", "app/ui_settlement.py"):
         text = (ROOT / rel).read_text(encoding="utf8")
         assert "청구 행별 대조" not in text and "청구 행별 차액" not in text, rel
+
+
+def test_labels_follow_each_breakdowns_provenance(conn):
+    """센터만 가정으로 채운 달: 센터 차트만 '(가정)', 고객 이익(확정)은 확정 라벨."""
+    conn.execute("DELETE FROM monthly_ops WHERE service_month='2026-11'")
+    conn.execute("INSERT INTO trend_assumption VALUES ('2026-11','C','D',100,50,1000000,2000000)")
+    f = U.trend_frames(calc.get_trend(conn)["data"]["months"])
+    assert "2026-11 (가정)" in f["rate"].index and "2026-11" in f["profit"].index
+    assert "2026-11 (가정)" in f["rate_assumed"] and "2026-11 (가정)" not in f["profit_assumed"]
+
+
+def test_month_missing_from_ledger_but_in_assumption_is_reported(conn):
+    conn.execute("DELETE FROM monthly_ledger WHERE service_month='2026-09'")
+    d = calc.get_trend(conn)["data"]
+    sep = {m["month"]: m for m in d["months"]}["2026-09"]
+    assert sep["failed"] is True and sep["revenue"] is None
+    assert any(s["month"] == "2026-09" for s in d["skipped"])
+
+
+def test_report_calls_amount_discrepancy_not_unit_price_mismatch():
+    from app import monthly_report
+    c = db.connect(":memory:")
+    db.init_schema(c)
+    seed.seed(c)
+    md = monthly_report.build(c, "2026-11")["markdown"]
+    assert "금액 불일치 2행" in md and "단가 불일치" not in md  # 청구 단가는 계약과 같고 청구 금액만 다르다
