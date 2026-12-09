@@ -175,7 +175,8 @@ def get_center_delay(conn: sqlite3.Connection, month: str, center: str) -> dict:
     """센터 지연 현황.
 
     data: {total, on_time, delay_count, on_time_rate, target_rate, target_on_time, gap_to_target, meets_target,
-           causes: [{cause, count}]}  # causes 합계 == delay_count
+           causes: [{cause, count}],  # causes 합계 == delay_count
+           top_cause: {cause, count}|None, tied: [cause], unknown_count}  # 최다 확인 원인·동률·미확인 건수(CONTRACT 4.2)
     """
     from app import delay  # 지연 import: 순환 참조 방지(구현은 delay.py)
     return delay.get_center_delay(conn, month, center)

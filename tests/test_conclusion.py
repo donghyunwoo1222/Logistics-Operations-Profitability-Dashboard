@@ -55,7 +55,7 @@ def test_conclusion_numbers_come_from_calc(conn):
 def test_delay_conclusion_when_target_met_and_unknown_cause():
     from app import ui_center
     d = {"on_time_rate": 0.98, "target_rate": 0.97, "meets_target": True, "gap_to_target": 0, "delay_count": 10,
-         "causes": [{"cause": "never_seen", "count": 10}]}
+         "top_cause": {"cause": "never_seen", "count": 10}, "tied": [], "unknown_count": 0}
     s = ui_center.delay_conclusion("A센터", d, "2026-11")
     assert "충족" in s and "부족" not in s and "never_seen" in s and "2026-11" in s  # 모르는 원인도 죽지 않는다
 
@@ -102,10 +102,10 @@ def test_settlement_conclusion():
 def test_delay_conclusion_does_not_call_unknown_a_cause():
     from app import ui_center
     d = {"on_time_rate": 0.9, "target_rate": 0.97, "meets_target": False, "gap_to_target": 70, "delay_count": 100,
-         "causes": [{"cause": "unknown", "count": 100}]}
+         "top_cause": None, "tied": [], "unknown_count": 100}
     s = ui_center.delay_conclusion("C센터", d, "2026-11")
-    assert "가장 많은 원인" not in s and "원인 미확인 100건" in s
-    d["causes"] = [{"cause": "unknown", "count": 60}, {"cause": "picking_wait", "count": 40}]
+    assert "최다 원인" not in s and "원인 미확인 100건" in s
+    d.update(top_cause={"cause": "picking_wait", "count": 40}, unknown_count=60)
     s = ui_center.delay_conclusion("C센터", d, "2026-11")
     assert "'피킹 대기'(40건)" in s and "원인 미확인 60건" in s
 
@@ -125,8 +125,16 @@ def test_demo_step_destinations():
 
 def test_delay_conclusion_ignores_zero_count_buckets_like_real_calc():
     from app import ui_center
-    zero = [{"cause": c, "count": 0} for c in ("picking_wait", "packing_wait", "dispatch_delay")]
     d = {"on_time_rate": 0.9, "target_rate": 0.97, "meets_target": False, "gap_to_target": 70, "delay_count": 615,
-         "causes": zero + [{"cause": "unknown", "count": 615}]}  # calc 는 0건 구간도 항상 돌려준다
+         "top_cause": None, "tied": [], "unknown_count": 615}  # calc 가 0건·unknown 을 이미 걸러 준다
     s = ui_center.delay_conclusion("C센터", d, "2026-11")
-    assert "피킹" not in s and "가장 많은" not in s and "원인 미확인 615건" in s
+    assert "피킹" not in s and "최다" not in s and "원인 미확인 615건" in s
+
+
+def test_delay_conclusion_reads_only_calc_fields_and_states_tie():
+    from app import ui_center
+    d = {"on_time_rate": 0.9, "target_rate": 0.97, "meets_target": False, "gap_to_target": 70, "delay_count": 100,
+         "top_cause": {"cause": "picking_wait", "count": 40}, "tied": ["picking_wait", "packing_wait"], "unknown_count": 20}
+    s = ui_center.delay_conclusion("C센터", d, "2026-11")  # causes 키가 없어도 문장이 만들어진다
+    assert "'피킹 대기'·'포장 대기'(각 40건, 동률)" in s and "원인 미확인 20건" in s and "단정하지 않" in s
+    assert "원인 중" not in s
