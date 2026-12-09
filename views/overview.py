@@ -45,7 +45,7 @@ if ok:
         own = [(m, why) for m, why in failed
                if not (sc.center or sc.customer) or calc.get_month_summary(conn, m)["status"] != "ok"]
         if len(own) < len(failed):
-            st.caption("센터·고객 필터는 자료가 있는 달만 표시됩니다(6~10월은 회사 전체 합계만 존재).")
+            st.caption("센터·고객 필터를 건 범위에 자료가 없는 달은 차트에서 뺍니다(원장에 회사 전체 합계만 있는 달 등).")
         if own:
             st.caption("; ".join(f"{m}: 월 요약을 만들지 못해 이 차트에서 뺐습니다({why})" for m, why in own))
     if trend.empty:

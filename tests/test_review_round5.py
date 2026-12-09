@@ -116,3 +116,23 @@ def test_all_totals_month_with_customer_ledger_rows_keeps_customers_assumed(conn
     octo = {m["month"]: m for m in calc.get_trend(conn)["data"]["months"]}["2026-10"]
     assert octo["customers_assumed"] is True
     assert octo["customers"]["D"]["revenue"] != 1000
+
+
+def test_all_totals_month_with_reconciling_customer_rows_uses_them_as_confirmed(conn):
+    """고객 원장 행의 매출·운영비가 합계(ALL)와 원 단위로 맞으면 그 배부가 확정이다(가정 표 값이 아니다)."""
+    rev, opex = [conn.execute("SELECT amount_krw FROM monthly_ledger WHERE service_month='2026-10' AND scope='ALL' AND item=?", (i,)).fetchone()[0]
+                 for i in ("revenue", "opex")]
+    conn.execute("INSERT INTO monthly_ledger VALUES ('2026-10','D','revenue',?)", (rev,))
+    conn.execute("INSERT INTO monthly_ledger VALUES ('2026-10','D','transport',?)", (opex,))
+    octo = {m["month"]: m for m in calc.get_trend(conn)["data"]["months"]}["2026-10"]
+    assert octo["customers_assumed"] is False
+    assert octo["customers"] == {"D": {"revenue": rev, "opex": opex, "profit": rev - opex}}
+
+
+def test_month_missing_from_both_sources_stays_on_the_axis_as_blank(conn):
+    conn.execute("DELETE FROM monthly_ledger WHERE service_month='2026-09'")
+    conn.execute("DELETE FROM trend_assumption WHERE service_month='2026-09'")
+    d = calc.get_trend(conn)["data"]
+    sep = {m["month"]: m for m in d["months"]}["2026-09"]
+    assert sep["failed"] is True and sep["revenue"] is None
+    assert any(s["month"] == "2026-09" for s in d["skipped"])
