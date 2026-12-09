@@ -1,0 +1,70 @@
+"""최종 리뷰 반영: 분해 출처는 센터·고객 각각 따로, 실패한 끝 달 유지, 보류 없는 보고 문장, 재명명된 탭 이름."""
+import pathlib
+
+import pytest
+
+from app import calc, db, seed
+from app import ui_common as U
+from tests._ui import app_at
+
+M = 1_000_000
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture()
+def conn():
+    c = db.connect(":memory:")
+    db.init_schema(c)
+    seed.seed(c)
+    return c
+
+
+def test_customer_provenance_is_independent_of_center_ops(conn):
+    """운영(monthly_ops) 자료만 없고 원장 고객 분해는 있는 달: 고객 이익은 확정값, 가정 행으로 덮이지 않는다."""
+    conn.execute("DELETE FROM monthly_ops WHERE service_month='2026-11'")
+    conn.execute("INSERT INTO trend_assumption VALUES ('2026-11','C','D',100,50,1000000,2000000)")
+    d = calc.get_trend(conn)["data"]
+    nov = {m["month"]: m for m in d["months"]}["2026-11"]
+    assert nov["customers"]["D"]["profit"] == -15 * M  # 확정 원장 배부
+    assert "2026-11" in d["assumed_months"]  # 센터 분해는 가정에서 왔으므로 가정으로 표시
+
+
+def test_trend_frames_keep_failed_edge_months():
+    months = [
+        {"month": "2026-08", "assumed": True, "failed": False, "centers": {"A": {"rate": 0.98}}, "customers": {"A": {"profit": M}}},
+        {"month": "2026-09", "assumed": False, "failed": True, "centers": None, "customers": None},
+    ]
+    f = U.trend_frames(months)
+    assert list(f["rate"].index) == ["2026-08 (가정)", "2026-09"] and f["rate"].loc["2026-09"].isna().all()
+
+
+def test_overview_explains_failed_month_in_financial_chart(monkeypatch):
+    real = calc.get_month_summary
+
+    def fake(c, m, *a, **k):
+        return {"status": "no_data", "reason": "운영비 누락"} if m == "2026-09" else real(c, m, *a, **k)
+    monkeypatch.setattr(calc, "get_month_summary", fake)
+    caps = " ".join(c.value for c in app_at("overview").caption)
+    assert "2026-09" in caps and "운영비 누락" in caps and "값을 빈칸으로" in caps and "추세에서 뺐습니다" not in caps
+
+
+def test_report_has_no_empty_hold_sentence_when_nothing_held(monkeypatch):
+    from app import monthly_report
+    real = calc.reconcile_settlement
+
+    def fake(c, m):
+        r = real(c, m)
+        r["data"] = {**r["data"], "held": []}
+        return r
+    monkeypatch.setattr(calc, "reconcile_settlement", fake)
+    c = db.connect(":memory:")
+    db.init_schema(c)
+    seed.seed(c)
+    md = monthly_report.build(c, "2026-11")["markdown"]
+    assert "사유 없음" not in md and "보류는" not in md
+
+
+def test_no_doc_or_code_mentions_old_settlement_tab_name():
+    for rel in ("docs/DEMO_SCRIPT_A.md", "views/settlement.py", "app/ui_settlement.py"):
+        text = (ROOT / rel).read_text(encoding="utf8")
+        assert "청구 행별 대조" not in text and "청구 행별 차액" not in text, rel

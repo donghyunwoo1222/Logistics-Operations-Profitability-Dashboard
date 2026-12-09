@@ -32,13 +32,19 @@ if ok:
     st.subheader("월별 매출·운영비")
     window = U.MONTHS[: U.MONTHS.index(sc.month) + 1][-6:]
     rows = []
+    failed = []
     for m in window:
         r = calc.get_month_summary(conn, m, sc.center, sc.customer)
         if r["status"] == "ok":
             rows.append({"월": m, "매출": r["data"]["revenue"] / 1e6, "운영비": r["data"]["opex"] / 1e6})
+        else:
+            failed.append((m, r.get("reason")))
     trend = pd.DataFrame(rows)
     if len(trend) < len(window):
-        st.caption("센터·고객 필터는 자료가 있는 달만 표시됩니다(6~10월은 회사 전체 합계만 존재).")
+        if sc.center or sc.customer:
+            st.caption("센터·고객 필터는 자료가 있는 달만 표시됩니다(6~10월은 회사 전체 합계만 존재).")
+        else:  # 필터가 없는데 빠졌다면 필터 때문이 아니라 그 달 자료 문제다
+            st.caption("; ".join(f"{m}: 월 요약을 만들지 못해 이 차트에서 뺐습니다({why})" for m, why in failed))
     if trend.empty:
         st.info(U.NO_DATA)
     else:
@@ -52,7 +58,7 @@ fr = U.trend_frames(tr["data"]["months"]) if tr["status"] == "ok" else None
 if tr["status"] != "ok":
     st.info(f"{U.NO_DATA}: {tr['reason']}")
 for sk in (tr["data"].get("skipped", []) if tr["status"] == "ok" else []):
-    st.caption(f"{sk['month']}: 월 요약을 만들지 못해 추세에서 뺐습니다({sk['reason']}).")
+    st.caption(f"{sk['month']}: 월 요약을 만들지 못해 값을 빈칸으로 두었습니다({sk['reason']}).")
 if fr is None:
     if tr["status"] == "ok":
         st.info(U.NO_DATA)

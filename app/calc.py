@@ -149,23 +149,27 @@ def get_trend(conn: sqlite3.Connection) -> dict:
         centers = customers = None
         ops = conn.execute("SELECT center_id, SUM(target_cnt) t, SUM(ontime_cnt) o FROM monthly_ops "
                            "WHERE service_month=? GROUP BY center_id", (month,)).fetchall()
-        is_assumed = month in assumed and not ops  # 확정 데이터가 있는 달은 가정 행이 섞여도 확정이 이긴다
-        if is_assumed:
+        # 센터 정시율과 고객 이익의 출처를 따로 고른다: 확정 자료가 있으면 항상 확정이 이기고, 없는 쪽만 가정 표에서 채운다.
+        if ops:
+            centers = {r["center_id"]: {"target": r["t"], "ontime": r["o"]} for r in ops}
+        if d["customers"]:
+            customers = {c["customer"]: {"revenue": c["revenue"], "opex": c["opex"], "profit": c["profit"]}
+                         for c in d["customers"]}
+        is_assumed = False
+        if month in assumed and (centers is None or customers is None):
             rows = conn.execute("SELECT center_id, customer_id, target_cnt, ontime_cnt, revenue_krw, opex_krw "
                                 "FROM trend_assumption WHERE service_month=?", (month,)).fetchall()
-            centers, customers = {}, {}
+            a_centers, a_customers = {}, {}
             for r in rows:
-                c = centers.setdefault(r["center_id"], {"target": 0, "ontime": 0})
+                c = a_centers.setdefault(r["center_id"], {"target": 0, "ontime": 0})
                 c["target"] += r["target_cnt"]
                 c["ontime"] += r["ontime_cnt"]
-                customers[r["customer_id"]] = {"revenue": r["revenue_krw"], "opex": r["opex_krw"],
-                                               "profit": r["revenue_krw"] - r["opex_krw"]}
-        else:
-            if ops:
-                centers = {r["center_id"]: {"target": r["t"], "ontime": r["o"]} for r in ops}
-            if d["customers"]:
-                customers = {c["customer"]: {"revenue": c["revenue"], "opex": c["opex"], "profit": c["profit"]}
-                             for c in d["customers"]}
+                a_customers[r["customer_id"]] = {"revenue": r["revenue_krw"], "opex": r["opex_krw"],
+                                                 "profit": r["revenue_krw"] - r["opex_krw"]}
+            if rows:
+                is_assumed = True
+                centers = a_centers if centers is None else centers
+                customers = a_customers if customers is None else customers
         for c in (centers or {}).values():
             c["rate"] = c["ontime"] / c["target"] if c["target"] else None
         out.append({"month": month, "revenue": d["revenue"], "opex": d["opex"], "profit": d["operating_profit"],

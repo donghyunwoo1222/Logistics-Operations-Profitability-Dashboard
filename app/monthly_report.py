@@ -153,7 +153,7 @@ def build(conn, month: str, polisher=None) -> dict:
         _flatten(r, nums)
         _flatten(qs, nums)
         st = [f"- 대조 {qs['total']:,}행 중 일치 {r['matched']:,}행, 단가 불일치 {len(r['mismatches']):,}행, 보류 {len(r['held']):,}행.",
-              f"- 보류는 {_hold_why(r['held'])}로 자동 판정하지 않은 행입니다. 확인할 자료: 계약 단가표, 실적 확정 수량."]
+              ] + ([f"- 보류는 {_hold_why(r['held'])}로 자동 판정하지 않은 행입니다. 확인할 자료: 계약 단가표, 실적 확정 수량."] if r["held"] else [])
         qd = [f"- 검토 대상 {qs['queued']:,}행 (전체의 {_p(qs['review_ratio'])}): 미결 {qs['pending']:,}, 승인 {qs['approved']:,}, 보류 {qs['on_hold']:,}, 거절 {qs['rejected']:,}."]
     else:
         st = qd = [f"{NO_DATA}: {rec['reason'] or q['reason']}"]

@@ -123,7 +123,7 @@ def render_settlement(conn=None) -> None:
     t_diff, t_queue, t_log = st.tabs(["대조 행별 보기", "검토 큐·처리", "처리 이력"])
 
     with t_diff:
-        st.markdown("**검증 예제 (차액 ±100,000원)**")
+        st.markdown("**검증 예제 (매출·매입 불일치 1건씩)**")
         ex = {m["line_id"]: m for m in d["mismatches"]}
         col_s, col_p = st.columns(2)
         for col, lid, name in ((col_s, "INV-S-202611#1", "매출"), (col_p, "INV-P-202611#1", "매입")):

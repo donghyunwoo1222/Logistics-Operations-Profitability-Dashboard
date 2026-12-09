@@ -89,7 +89,7 @@ def trend_frames(months):
 
     돌려주는 값: {rate: 센터별 정시율(%), profit: 고객별 영업이익(백만원), assumed: 가정인 달의 행 이름}. 분해가 있는 달이 없으면 None.
     """
-    has = [bool(m["centers"] or m["customers"]) for m in months]
+    has = [bool(m["centers"] or m["customers"]) or bool(m.get("failed")) for m in months]  # 실패한 달도 축에 남긴다
     if not any(has):
         return None
     # 분해가 있는 첫·끝 달 사이는 빈 달도 가로축에 두어(값은 빈칸) 선이 끊겨 보이게 한다. 맨 앞·뒤의 빈 달만 뺀다.

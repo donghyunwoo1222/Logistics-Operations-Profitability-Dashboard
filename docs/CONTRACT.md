@@ -144,6 +144,11 @@ severity({"cause": str, "delay_minutes": int, "customer_sla": str, "financial_kr
 - `quote_estimate(ship_n, ship_price, store_n, store_price, fixed_krw, margin_pct)` → `cost_krw`, `price_krw`, `profit_krw`(제안가 − 원가). 입력이 음수·비정수이거나 마진 범위 밖이면 `invalid`.
 - `on_time_target()` → `target_rate`(목표 정시율 단일 기준).
 
+### 4.10 `get_trend(conn) -> envelope`
+- data: `months`(월별 `{month, revenue, opex, profit, assumed, failed, centers|None, customers|None}`), `assumed_months`, `skipped`(`[{month, reason}]`).
+- 회사 합계(매출·운영비·이익)는 항상 확정 원장 값이다. 센터 정시율(`centers`)과 고객 이익(`customers`)은 **각각** 확정 자료(`monthly_ops`, 원장 고객 배부)가 있으면 그것을 쓰고, 없는 쪽만 가정 표(`trend_assumption`)로 채운다. 가정으로 채운 달만 `assumed=True`이며 `assumed_months`에 든다.
+- 월 요약이 실패한 달은 `failed=True`, 값은 모두 `None`(0이 아님)으로 `months`에 남고 이유는 `skipped`에 적힌다. 원장이 비어 있으면 `no_data`.
+
 ## 5. 변경 규칙
 
 시그니처나 data 필드를 바꿀 때는 이 문서와 `app/calc.py` docstring, 영향받는 `tests/test_ac_*.py` 를 같은 변경에서 고치고 개정 번호를 올린다.
