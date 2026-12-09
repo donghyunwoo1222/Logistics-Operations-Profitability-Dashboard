@@ -49,7 +49,8 @@ def get_month_summary(conn: sqlite3.Connection, month: str,
 
     data: {revenue, opex, operating_profit, margin, cost: {labor, transport, other},
            mom: {prev_profit, profit_change, revenue_change, opex_change},
-           on_time: {on_time, total, rate, target_rate, meets_target}, customers: [{customer, revenue, opex, profit}]}
+           on_time: {on_time, total, rate, target_rate, meets_target}, customers: [{customer, revenue, opex, profit}],
+           loss_customers: [고객ID, ...]  # customers 중 profit<0 (필터를 따름, 고객 자료 없는 달은 [])}
     필터 범위에 자료가 없으면 no_data (예: 10월 + 센터 C).
     값을 못 구하는 항목(분모 0 등)은 0 이 아니라 None 이다(화면이 '자료 없음'으로 표시).
     """
@@ -83,6 +84,7 @@ def get_month_summary(conn: sqlite3.Connection, month: str,
                     "target_rate": delay.target_rate(),
                     "meets_target": delay.meets_target(o["o"], o["t"]) if o["t"] else None},
         "customers": cur["customers"],
+        "loss_customers": [c["customer"] for c in cur["customers"] if c["profit"] < 0],
     })
 
 

@@ -137,7 +137,7 @@ def conclusion_line(d, sc) -> str:
     parts = [profit]
     if ot["rate"] is not None:
         parts.append(f"정시 출고율 {pct(ot['rate'])}로 목표 {tgt(ot['target_rate'])} {'충족' if ot['meets_target'] else '미달'}")
-    loss = [c["customer"] for c in d["customers"] if c["profit"] < 0]
+    loss = d["loss_customers"]  # 판정은 calc 가 한다
     if loss:
         parts.append("적자 고객 " + ", ".join(loss))
     return f"결론: {where} " + ", ".join(parts) + ". 원인은 단정하지 않고 아래에서 좁혀 봅니다."

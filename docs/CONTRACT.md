@@ -51,6 +51,7 @@ data = {
   "mom": {"available": bool, "prev_profit": int, "profit_change": float, "revenue_change": float, "opex_change": float},
   "on_time": {"on_time": int, "total": int, "rate": float, "target_rate": 0.97, "meets_target": bool},  # 합계 0 이면 rate·meets_target 은 None
   "customers": [{"customer": "C", "revenue": int, "opex": int, "profit": int}],
+  "loss_customers": ["D"],  # customers 중 profit<0 인 고객ID. 센터·고객 필터를 따르고, 고객 자료가 없는 달(6~10월)은 []. UI 는 이 필드만 읽는다
 }
 ```
 
