@@ -254,3 +254,50 @@ def test_overview_shows_no_data_note_for_empty_breakdown_chart(monkeypatch):
     monkeypatch.setattr(calc, "get_trend", lambda c: {"status": "ok", "data": {"months": [nov], "assumed_months": [], "skipped": []}})
     at = app_at("overview")
     assert any("고객별 영업이익" in m.value for m in at.markdown) and any("자료 없음" in i.value for i in at.info)
+
+
+# --- 리뷰 2회차 반영(추세·개요 화면) -----------------------------------------------------
+
+def _mo(month, rate=0.98, profit=M, detail=True, assumed=True):
+    return {"month": month, "revenue": 1, "opex": 1, "profit": 0, "assumed": assumed,
+            "centers": {"A": {"target": 1, "ontime": 1, "rate": rate}} if detail else None,
+            "customers": {"A": {"profit": profit}} if detail else None}
+
+
+def _fake_trend(monkeypatch, months):
+    monkeypatch.setattr(calc, "get_trend", lambda c: {"status": "ok", "data": {
+        "months": months, "assumed_months": [m["month"] for m in months if m["assumed"]], "skipped": []}})
+
+
+def test_trend_frames_keep_middle_month_without_detail_as_gap():
+    import pandas as pd
+    from app import ui_common as U
+    f = U.trend_frames([_mo("2026-06", detail=False, assumed=False), _mo("2026-08"), _mo("2026-09", detail=False), _mo("2026-10")])
+    assert list(f["rate"].index) == ["2026-08 (가정)", "2026-09 (가정)", "2026-10 (가정)"]  # 맨 앞 6월만 빠진다
+    assert pd.isna(f["rate"].loc["2026-09 (가정)", "A센터"]) and pd.isna(f["profit"].loc["2026-09 (가정)", "고객 A"])
+    assert f["rate"].loc["2026-10 (가정)", "A센터"] == pytest.approx(98.0)
+
+
+def test_overview_empty_chart_when_all_values_nan(monkeypatch):
+    _fake_trend(monkeypatch, [_mo("2026-08", rate=None, profit=None)])
+    at = app_at("overview")
+    assert sum("자료 없음" in i.value for i in at.info) >= 2  # 두 차트 모두 빈 차트 대신 안내
+
+
+def test_overview_caption_lists_months_without_detail_from_data(monkeypatch):
+    _fake_trend(monkeypatch, [_mo("2026-06", detail=False, assumed=False), _mo("2026-08"), _mo("2026-09", detail=False), _mo("2026-10")])
+    cap = " ".join(c.value for c in app_at("overview").caption)
+    assert "6·9월은 회사 합계만 있어 분해가 없고" in cap and "6·7월" not in cap
+
+
+def test_overview_caption_omits_no_detail_sentence_when_all_months_have_detail(monkeypatch):
+    _fake_trend(monkeypatch, [_mo("2026-08"), _mo("2026-09")])
+    cap = " ".join(c.value for c in app_at("overview").caption)
+    assert "분해가 없" not in cap and "월 선택과 무관" in cap
+
+
+def test_overview_no_data_scope_keeps_demo_flow_and_trend():
+    at = app_at("overview", month="2026-10", center="C")
+    assert "자료 없음" in " ".join(w.value for w in at.warning)
+    assert "시연 흐름 5단계" in md(at) and "월별 추세" in " ".join(s.value for s in at.subheader)
+    assert "월간 리포트" not in " ".join(s.value for s in at.subheader)  # 범위 의존 블록은 숨김
