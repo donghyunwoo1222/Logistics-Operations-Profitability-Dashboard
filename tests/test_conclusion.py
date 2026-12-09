@@ -119,7 +119,7 @@ def test_settlement_conclusion_counts_compared_rows_not_invoice_rows():
 
 def test_demo_step_destinations():
     dest = {t: p for t, _, p in U.DEMO_STEPS}
-    assert dest["개선안 비교"] == ("views/delay.py", "개선안 A/B 비교")  # A/B 탭은 센터 지연 화면에 있다
+    assert dest["개선안 비교"] == ("views/delay.py", "센터 지연 화면의 개선안 A/B 탭")  # A/B 탭은 센터 지연 화면에 있다
     assert dest["정산 확인"][0] == "views/settlement.py" and dest["문제 발견"] is None
 
 
