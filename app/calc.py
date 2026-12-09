@@ -129,8 +129,9 @@ def _change(cur, prev):
 def get_trend(conn: sqlite3.Connection) -> dict:
     """월별 추세. 회사 합계(매출·운영비·이익)는 항상 확정 원장에서, 센터·고객 분해는 있는 달만 돌려준다.
 
-    data: {months: [{month, revenue, opex, profit, assumed, centers|None, customers|None}], assumed_months: [..], skipped: [{month, reason}]}
-    - skipped: 월 요약이 실패해 추세에서 빠진 달과 이유. assumed_months: 실제로 가정 분해를 보여 주는 달만.
+    data: {months: [{month, revenue, opex, profit, assumed, failed, centers|None, customers|None}], assumed_months: [..], skipped: [{month, reason}]}
+    - skipped: 월 요약이 실패한 달과 이유. 그 달도 months 에 failed=True 로 남기고 값은 전부 None(빈칸)이다: 가로축에서 빠져 선이 이어 붙는 것을 막는다.
+    - assumed_months: 실제로 가정 분해를 보여 주는 달만.
     - centers: {센터: {target, ontime, rate}}, customers: {고객: {revenue, opex, profit}}. 분해가 없는 달은 None('자료 없음').
     - assumed=True 인 달(8~10월)의 분해는 trend_assumption 표의 **가정값**이다. 회사 합계는 확정값이고 분해 합과 같다.
     - 11월 분해는 확정 데이터(monthly_ops·원장 배부)이며 assumed=False.
@@ -141,6 +142,8 @@ def get_trend(conn: sqlite3.Connection) -> dict:
         s = get_month_summary(conn, month)
         if s["status"] != "ok":
             skipped.append({"month": month, "reason": s.get("reason")})  # 조용히 빼지 않고 이유를 남긴다
+            out.append({"month": month, "revenue": None, "opex": None, "profit": None, "assumed": False,
+                        "failed": True, "centers": None, "customers": None})  # 0 이 아니라 빈칸
             continue
         d = s["data"]
         centers = customers = None
@@ -166,8 +169,8 @@ def get_trend(conn: sqlite3.Connection) -> dict:
         for c in (centers or {}).values():
             c["rate"] = c["ontime"] / c["target"] if c["target"] else None
         out.append({"month": month, "revenue": d["revenue"], "opex": d["opex"], "profit": d["operating_profit"],
-                    "assumed": is_assumed, "centers": centers, "customers": customers})
-    if not out:
+                    "assumed": is_assumed, "failed": False, "centers": centers, "customers": customers})
+    if all(m["failed"] for m in out):
         why = "; ".join(f"{s['month']}: {s['reason']}" for s in skipped)
         return no_data("월별 원장 자료 없음" + (f" ({why})" if why else ""))
     return ok({"months": out, "assumed_months": [m["month"] for m in out if m["assumed"]], "skipped": skipped})

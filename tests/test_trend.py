@@ -197,15 +197,49 @@ def test_assumed_months_lists_only_months_shown_as_assumed(conn):
     assert "2026-11" not in d["assumed_months"] and d["assumed_months"] == list(ASSUMED)
 
 
-def test_failed_month_summary_is_reported_not_silently_dropped(conn, monkeypatch):
+def _fail_sep(monkeypatch):
     real = calc.get_month_summary
 
     def fake(c, month, *a, **k):
         return {"status": "no_data", "reason": "운영비 누락"} if month == "2026-09" else real(c, month, *a, **k)
     monkeypatch.setattr(calc, "get_month_summary", fake)
+
+
+def test_failed_month_summary_stays_on_axis_with_empty_values(conn, monkeypatch):
+    _fail_sep(monkeypatch)
     d = calc.get_trend(conn)["data"]
-    assert "2026-09" not in [m["month"] for m in d["months"]]
+    sep = {m["month"]: m for m in d["months"]}["2026-09"]
+    assert sep["failed"] is True and sep["assumed"] is False
+    assert all(sep[k] is None for k in ("revenue", "opex", "profit", "centers", "customers"))
+    assert [m["month"] for m in d["months"]] == sorted(m["month"] for m in d["months"])  # 시간 순서 유지
     assert d["skipped"] == [{"month": "2026-09", "reason": "운영비 누락"}] and "2026-09" not in d["assumed_months"]
+    assert not any(m["failed"] for m in d["months"] if m["month"] != "2026-09")
+
+
+def test_trend_frames_keep_failed_month_as_nan_row(conn, monkeypatch):
+    from app import ui_common as U
+    _fail_sep(monkeypatch)
+    f = U.trend_frames(calc.get_trend(conn)["data"]["months"])
+    assert "2026-09" in f["rate"].index and "2026-09" in f["profit"].index
+    assert f["rate"].loc["2026-09"].isna().all() and f["profit"].loc["2026-09"].isna().all()
+
+
+def test_trend_frames_keep_month_whose_opex_ledger_row_is_really_missing(conn):
+    from app import ui_common as U
+    conn.execute("DELETE FROM monthly_ledger WHERE service_month='2026-09' AND item='opex'")
+    d = calc.get_trend(conn)["data"]
+    assert [s["month"] for s in d["skipped"]] == ["2026-09"]
+    f = U.trend_frames(d["months"])
+    assert list(f["rate"].index) == ["2026-08 (가정)", "2026-09", "2026-10 (가정)", "2026-11"]
+    assert f["rate"].loc["2026-09"].isna().all() and f["profit"].loc["2026-09"].isna().all()
+
+
+def test_overview_renders_failed_month_with_reason_caption(monkeypatch):
+    _fail_sep(monkeypatch)
+    at = app_at("overview")
+    assert not at.exception
+    assert any("2026-09" in c.value and "운영비 누락" in c.value for c in at.caption)
+    assert not any("9월은 회사 합계만" in c.value for c in at.caption)  # 실패한 달을 '분해 없음'으로 잘못 설명하지 않는다
 
 
 def test_trend_frames_keep_each_chart_when_other_breakdown_missing():
