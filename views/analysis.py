@@ -49,7 +49,7 @@ with t_cust:
         mg = r["data"]["margin"] if r["status"] == "ok" else None
         prow.append({"고객": cu["customer"], "매출": U.fm(cu["revenue"]), "운영비": U.fm(cu["opex"]),
                      "이익": U.fm(cu["profit"]), "이익률": U.pct(mg), "_m": mg if mg is not None else 9,
-                     "상태": "▼ 적자" if cu["profit"] < 0 else "정상"})
+                     "상태": "▼ 적자" if cu["customer"] in d["loss_customers"] else "정상"})  # 적자 판정은 calc
     if prow:
         pdf = pd.DataFrame(prow).sort_values("_m").drop(columns="_m")
         st.dataframe(pdf.style.map(lambda v: "color:#b42318;font-weight:700" if "적자" in str(v) else "", subset=["상태"]),

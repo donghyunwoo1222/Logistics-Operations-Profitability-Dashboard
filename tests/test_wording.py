@@ -117,7 +117,7 @@ def _h(s):
 
 def test_default_monthly_report_unchanged(conn):
     r = mr.build(conn, "2026-11")
-    assert _h(r["markdown"]) == "aad8490f7049c6ba1e3101ec8ada5e4f8476b3bfe6b7d31fc93354b5f93402e0"
+    assert _h(r["markdown"]) == "bee5a53fa2e5a36ccb5950e4961710dabda4a9ffaf4822604e91c489c32be4a7"  # 의도한 문구 변경: '청구 14행'→'대조 14행', '단가 불일치'→'금액 불일치'
     assert "wording" not in r and mr.build(conn, "2026-11", None) == r
 
 

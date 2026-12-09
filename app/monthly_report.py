@@ -152,8 +152,8 @@ def build(conn, month: str, polisher=None) -> dict:
         r, qs = rec["data"], q["data"]["summary"]
         _flatten(r, nums)
         _flatten(qs, nums)
-        st = [f"- 청구 {qs['total']:,}행 중 일치 {r['matched']:,}행, 단가 불일치 {len(r['mismatches']):,}행, 보류 {len(r['held']):,}행.",
-              "- 보류는 계약 단가 없음·단위 불일치·중복 청구 의심으로 자동 판정하지 않은 행입니다. 확인할 자료: 계약 단가표, 실적 확정 수량."]
+        st = [f"- 대조 {qs['total']:,}행 중 일치 {r['matched']:,}행, 금액 불일치 {len(r['mismatches']):,}행, 보류 {len(r['held']):,}행.",
+              ] + ([f"- 보류는 {_hold_why(r['held'])}로 자동 판정하지 않은 행입니다. 확인할 자료: 계약 단가표, 실적 확정 수량."] if r["held"] else [])
         qd = [f"- 검토 대상 {qs['queued']:,}행 (전체의 {_p(qs['review_ratio'])}): 미결 {qs['pending']:,}, 승인 {qs['approved']:,}, 보류 {qs['on_hold']:,}, 거절 {qs['rejected']:,}."]
     else:
         st = qd = [f"{NO_DATA}: {rec['reason'] or q['reason']}"]
@@ -168,6 +168,18 @@ def build(conn, month: str, polisher=None) -> dict:
     if w["used_ai"]:
         md = md.replace("(LLM 문장화 미적용)", "(일부 문장은 AI가 다듬음)") + "\n> 문장은 AI가 다듬었고 숫자는 계산 결과와 대조했습니다. 사람이 확인한 뒤 사용하세요.\n"
     return {"status": "ok", "reason": None, "markdown": md, "allowed": allowed, "wording": w}
+
+
+HOLD_WHY_KO = {"no_contract_price": "계약 단가 없음", "unit_mismatch": "단위 불일치", "duplicate_billing": "중복 청구 의심",
+               "no_billing": "청구 누락", "attribute_mismatch": "방향·서비스가 실적과 다름"}  # 표시 순서 = 이 표의 순서
+
+
+def _hold_why(held: list) -> str:
+    """보류 행에 실제로 나온 사유만 나열한다(없으면 '자료 없음' 대신 빈 목록이 되지 않게 표에 없는 코드도 그대로)."""
+    got = {h["reason"] for h in held}
+    t = "·".join([v for k, v in HOLD_WHY_KO.items() if k in got] + sorted(got - HOLD_WHY_KO.keys())) or "사유 없음"
+    b = (ord(t[-1]) - 0xAC00) % 28 if "가" <= t[-1] <= "힣" else 0  # 받침 있고 ㄹ(8)이 아니면 '으로'
+    return t + ("으" if b not in (0, 8) else "")  # 뒤에 '로'가 붙는다
 
 
 def _base_allowed(month: str, nums: set) -> set:

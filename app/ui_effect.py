@@ -118,7 +118,7 @@ def render_effect(conn=None) -> None:
         _tile(M_TAG, "자동 탐지한 심어둔 오류",
               f"{det['detected']}/{det['planted']}건" if det.get("answer_key_applies", True) else "정답표 해당 없음",
               (f"오탐 {len(det['false_positives'])}건 · " if det.get("answer_key_applies", True) else "")
-              + f"검토 큐 {det['queued']}건 / 청구 {det['total_lines']}행", "fx-km"),
+              + f"검토 큐 {det['queued']}건 / 대조 {det['total_lines']}행", "fx-km"),
         _tile(M_TAG, "처리한 지연 건수", f"{d['delays_processed']:,}건", "C센터 지연 전수 분류·통지문 초안", "fx-km"),
     ]) + "</div>", unsafe_allow_html=True)
 

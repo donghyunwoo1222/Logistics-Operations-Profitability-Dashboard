@@ -1,4 +1,4 @@
-"""정산 대조·검토 큐: 청구 행별 차액, 검토 큐 처리, 처리 이력."""
+"""정산 대조·검토 큐: 대조 행별 차액, 검토 큐 처리, 처리 이력."""
 import streamlit as st
 
 from app import ui_common as U

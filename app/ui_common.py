@@ -74,31 +74,47 @@ def signed_pct(x) -> str:
     return "전월 대비 —" if x is None else f"전월 대비 {x * 100:+.1f}%"
 
 
+# 시연 흐름 5단계: (제목, 설명, (페이지 파일, 링크 이름) 또는 None). 개선안 A/B 탭은 센터 지연 화면에 있다.
+DEMO_STEPS = [
+    ("문제 발견", "이 화면: 이익·정시율이 어디서 틀어졌나", None),
+    ("센터·고객 좁히기", "어느 센터가 미달이고 어느 고객이 적자인지", ("views/analysis.py", "고객·센터 분석")),
+    ("원인 보기", "지연 원인·주문, 통지문 초안", ("views/delay.py", "센터 지연·개선안")),
+    ("개선안 비교", "개선안 A/B를 가상으로 비교(비용 절감은 절감 시뮬레이터)", ("views/delay.py", "센터 지연 화면의 개선안 A/B 탭")),
+    ("정산 확인", "청구액이 계약과 맞는지, 보류 건 처리", ("views/settlement.py", "정산 대조·검토 큐")),
+]
+
+
 def trend_frames(months):
-    """calc.get_trend 의 months 를 차트용 표로 바꾼다(단위 환산만: 비율→%, 원→백만원). 분해가 있는 달만 쓰고, 없는 값은 빈칸(NaN).
+    """calc.get_trend 의 months 를 차트용 표로 바꾼다(단위 환산만: 비율→%, 원→백만원). 분해가 있는 첫~끝 달을 쓰고(가운데 빈 달은 빈칸), 없는 값은 빈칸(NaN).
 
     돌려주는 값: {rate: 센터별 정시율(%), profit: 고객별 영업이익(백만원), assumed: 가정인 달의 행 이름}. 분해가 있는 달이 없으면 None.
     """
-    det = [m for m in months if m["centers"] and m["customers"]]
-    if not det:
+    has = [bool(m["centers"] or m["customers"]) or bool(m.get("failed")) for m in months]  # 실패한 달도 축에 남긴다
+    if not any(has):
         return None
-    label = lambda m: f"{m['month']} (가정)" if m["assumed"] else m["month"]  # noqa: E731
+    # 분해가 있는 첫·끝 달 사이는 빈 달도 가로축에 두어(값은 빈칸) 선이 끊겨 보이게 한다. 맨 앞·뒤의 빈 달만 뺀다.
+    det = months[has.index(True): len(has) - has[::-1].index(True)]
+    def label(m, key="assumed"):
+        return f"{m['month']} (가정)" if m.get(key, m["assumed"]) else m["month"]
     nan = float("nan")
-    idx = [label(m) for m in det]
-    cs = sorted({c for m in det for c in m["centers"]})
-    us = sorted({u for m in det for u in m["customers"]})
+    idx_r = [label(m, "centers_assumed") for m in det]  # 분해마다 출처가 다를 수 있어 라벨을 따로 단다
+    idx_p = [label(m, "customers_assumed") for m in det]
+    cs = sorted({c for m in det for c in (m["centers"] or {})})
+    us = sorted({u for m in det for u in (m["customers"] or {})})
 
     def rate(m, c):
-        r = (m["centers"].get(c) or {}).get("rate")
+        r = ((m["centers"] or {}).get(c) or {}).get("rate")
         return nan if r is None else r * 100
 
     def profit(m, u):
-        p = (m["customers"].get(u) or {}).get("profit")
+        p = ((m["customers"] or {}).get(u) or {}).get("profit")
         return nan if p is None else p / 1e6
 
-    return {"rate": pd.DataFrame({f"{c}센터": [rate(m, c) for m in det] for c in cs}, index=idx),
-            "profit": pd.DataFrame({f"고객 {u}": [profit(m, u) for m in det] for u in us}, index=idx),
-            "assumed": [label(m) for m in det if m["assumed"]]}
+    return {"rate": pd.DataFrame({f"{c}센터": [rate(m, c) for m in det] for c in cs}, index=idx_r),
+            "profit": pd.DataFrame({f"고객 {u}": [profit(m, u) for m in det] for u in us}, index=idx_p),
+            "assumed": [label(m) for m in det if m["assumed"]],
+            "rate_assumed": [label(m, "centers_assumed") for m in det if m.get("centers_assumed", m["assumed"])],
+            "profit_assumed": [label(m, "customers_assumed") for m in det if m.get("customers_assumed", m["assumed"])]}
 
 
 def trend_chart(df, ytitle: str, assumed):
@@ -125,7 +141,7 @@ def conclusion_line(d, sc) -> str:
     parts = [profit]
     if ot["rate"] is not None:
         parts.append(f"정시 출고율 {pct(ot['rate'])}로 목표 {tgt(ot['target_rate'])} {'충족' if ot['meets_target'] else '미달'}")
-    loss = [c["customer"] for c in d["customers"] if c["profit"] < 0]
+    loss = d["loss_customers"]  # 판정은 calc 가 한다
     if loss:
         parts.append("적자 고객 " + ", ".join(loss))
     return f"결론: {where} " + ", ".join(parts) + ". 원인은 단정하지 않고 아래에서 좁혀 봅니다."

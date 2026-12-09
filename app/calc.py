@@ -49,7 +49,8 @@ def get_month_summary(conn: sqlite3.Connection, month: str,
 
     data: {revenue, opex, operating_profit, margin, cost: {labor, transport, other},
            mom: {prev_profit, profit_change, revenue_change, opex_change},
-           on_time: {on_time, total, rate, target_rate, meets_target}, customers: [{customer, revenue, opex, profit}]}
+           on_time: {on_time, total, rate, target_rate, meets_target}, customers: [{customer, revenue, opex, profit}],
+           loss_customers: [고객ID, ...]  # customers 중 profit<0 (필터를 따름, 고객 자료 없는 달은 [])}
     필터 범위에 자료가 없으면 no_data (예: 10월 + 센터 C).
     값을 못 구하는 항목(분모 0 등)은 0 이 아니라 None 이다(화면이 '자료 없음'으로 표시).
     """
@@ -83,6 +84,7 @@ def get_month_summary(conn: sqlite3.Connection, month: str,
                     "target_rate": delay.target_rate(),
                     "meets_target": delay.meets_target(o["o"], o["t"]) if o["t"] else None},
         "customers": cur["customers"],
+        "loss_customers": [c["customer"] for c in cur["customers"] if c["profit"] < 0],
     })
 
 
@@ -127,52 +129,70 @@ def _change(cur, prev):
 def get_trend(conn: sqlite3.Connection) -> dict:
     """월별 추세. 회사 합계(매출·운영비·이익)는 항상 확정 원장에서, 센터·고객 분해는 있는 달만 돌려준다.
 
-    data: {months: [{month, revenue, opex, profit, assumed, centers|None, customers|None}], assumed_months: [..]}
+    data: {months: [{month, revenue, opex, profit, assumed, centers_assumed, customers_assumed, failed, centers|None, customers|None}], assumed_months: [..], skipped: [{month, reason}]}
+    - skipped: 월 요약이 실패한 달과 이유. 그 달도 months 에 failed=True 로 남기고 값은 전부 None(빈칸)이다: 가로축에서 빠져 선이 이어 붙는 것을 막는다.
+    - assumed_months: 실제로 가정 분해를 보여 주는 달만.
     - centers: {센터: {target, ontime, rate}}, customers: {고객: {revenue, opex, profit}}. 분해가 없는 달은 None('자료 없음').
-    - assumed=True 인 달(8~10월)의 분해는 trend_assumption 표의 **가정값**이다. 회사 합계는 확정값이고 분해 합과 같다.
-    - 11월 분해는 확정 데이터(monthly_ops·원장 배부)이며 assumed=False.
+    - 센터 정시율(centers)과 고객 이익(customers)은 각각 확정 자료가 있으면 그것을, 없는 쪽만 trend_assumption 표의 **가정값**으로 채운다.
+      centers_assumed / customers_assumed 가 분해별 출처이고 assumed 는 둘 중 하나라도 가정일 때 True. 시드에서는 8~10월이 둘 다 가정, 11월은 둘 다 확정.
+    - 회사 합계(revenue/opex/profit)는 항상 확정 원장 값이다.
+    - 원장에 합계(ALL) 행이 있는 달은 월 요약이 고객 분해를 만들지 않으므로 고객 이익은 가정 표에서 채운다(합계와 대조되지 않은 배부를 확정으로 쓰지 않는다).
+    - 가정 표에만 있고 월별 원장에 없는 달은 failed=True 로 남기고 skipped 에 이유를 적는다. 가정 행이 없으면 customers 는 None(자료 없음).
     """
     assumed = {r[0] for r in conn.execute("SELECT DISTINCT service_month FROM trend_assumption")}
-    out = []
-    for (month,) in conn.execute("SELECT DISTINCT service_month FROM monthly_ledger ORDER BY 1").fetchall():
-        s = get_month_summary(conn, month)
+    out, skipped = [], []
+    ledger_months = {r[0] for r in conn.execute("SELECT DISTINCT service_month FROM monthly_ledger")}
+    for month in sorted(ledger_months | assumed):  # 가정 표에만 있는 달도 조용히 사라지지 않게 함께 훑는다
+        s = get_month_summary(conn, month) if month in ledger_months else {"status": "no_data", "reason": "월별 원장에 이 달 자료가 없습니다"}
         if s["status"] != "ok":
+            skipped.append({"month": month, "reason": s.get("reason")})  # 조용히 빼지 않고 이유를 남긴다
+            out.append({"month": month, "revenue": None, "opex": None, "profit": None, "assumed": False,
+                        "centers_assumed": False, "customers_assumed": False,
+                        "failed": True, "centers": None, "customers": None})  # 0 이 아니라 빈칸
             continue
         d = s["data"]
         centers = customers = None
         ops = conn.execute("SELECT center_id, SUM(target_cnt) t, SUM(ontime_cnt) o FROM monthly_ops "
                            "WHERE service_month=? GROUP BY center_id", (month,)).fetchall()
-        is_assumed = month in assumed and not ops  # 확정 데이터가 있는 달은 가정 행이 섞여도 확정이 이긴다
-        if is_assumed:
+        # 센터 정시율과 고객 이익의 출처를 따로 고른다: 확정 자료가 있으면 항상 확정이 이기고, 없는 쪽만 가정 표에서 채운다.
+        if ops:
+            centers = {r["center_id"]: {"target": r["t"], "ontime": r["o"]} for r in ops}
+        if d["customers"]:
+            customers = {c["customer"]: {"revenue": c["revenue"], "opex": c["opex"], "profit": c["profit"]}
+                         for c in d["customers"]}
+        centers_assumed = customers_assumed = False
+        if month in assumed and (centers is None or customers is None):
             rows = conn.execute("SELECT center_id, customer_id, target_cnt, ontime_cnt, revenue_krw, opex_krw "
                                 "FROM trend_assumption WHERE service_month=?", (month,)).fetchall()
-            centers, customers = {}, {}
+            a_centers, a_customers = {}, {}
             for r in rows:
-                c = centers.setdefault(r["center_id"], {"target": 0, "ontime": 0})
+                c = a_centers.setdefault(r["center_id"], {"target": 0, "ontime": 0})
                 c["target"] += r["target_cnt"]
                 c["ontime"] += r["ontime_cnt"]
-                customers[r["customer_id"]] = {"revenue": r["revenue_krw"], "opex": r["opex_krw"],
-                                               "profit": r["revenue_krw"] - r["opex_krw"]}
-        else:
-            if ops:
-                centers = {r["center_id"]: {"target": r["t"], "ontime": r["o"]} for r in ops}
-            if d["customers"]:
-                customers = {c["customer"]: {"revenue": c["revenue"], "opex": c["opex"], "profit": c["profit"]}
-                             for c in d["customers"]}
+                a_customers[r["customer_id"]] = {"revenue": r["revenue_krw"], "opex": r["opex_krw"],  # 기본키(월, 고객)라 고객당 한 행
+                                                 "profit": r["revenue_krw"] - r["opex_krw"]}
+            if rows:
+                if centers is None:
+                    centers, centers_assumed = a_centers, True
+                if customers is None:
+                    customers, customers_assumed = a_customers, True
         for c in (centers or {}).values():
             c["rate"] = c["ontime"] / c["target"] if c["target"] else None
         out.append({"month": month, "revenue": d["revenue"], "opex": d["opex"], "profit": d["operating_profit"],
-                    "assumed": is_assumed, "centers": centers, "customers": customers})
-    if not out:
-        return no_data("월별 원장 자료 없음")
-    return ok({"months": out, "assumed_months": sorted(assumed)})
+                    "assumed": centers_assumed or customers_assumed, "centers_assumed": centers_assumed,
+                    "customers_assumed": customers_assumed, "failed": False, "centers": centers, "customers": customers})
+    if all(m["failed"] for m in out):
+        why = "; ".join(f"{s['month']}: {s['reason']}" for s in skipped)
+        return no_data("월별 원장 자료 없음" + (f" ({why})" if why else ""))
+    return ok({"months": out, "assumed_months": [m["month"] for m in out if m["assumed"]], "skipped": skipped})
 
 
 def get_center_delay(conn: sqlite3.Connection, month: str, center: str) -> dict:
     """센터 지연 현황.
 
     data: {total, on_time, delay_count, on_time_rate, target_rate, target_on_time, gap_to_target, meets_target,
-           causes: [{cause, count}]}  # causes 합계 == delay_count
+           causes: [{cause, count}],  # causes 합계 == delay_count
+           top_cause: {cause, count}|None, tied: [cause], unknown_count}  # 최다 확인 원인·동률·미확인 건수(CONTRACT 4.2)
     """
     from app import delay  # 지연 import: 순환 참조 방지(구현은 delay.py)
     return delay.get_center_delay(conn, month, center)

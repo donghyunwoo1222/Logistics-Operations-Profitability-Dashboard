@@ -51,6 +51,7 @@ data = {
   "mom": {"available": bool, "prev_profit": int, "profit_change": float, "revenue_change": float, "opex_change": float},
   "on_time": {"on_time": int, "total": int, "rate": float, "target_rate": 0.97, "meets_target": bool},  # 합계 0 이면 rate·meets_target 은 None
   "customers": [{"customer": "C", "revenue": int, "opex": int, "profit": int}],
+  "loss_customers": ["D"],  # customers 중 profit<0 인 고객ID. 센터·고객 필터를 따르고, 고객 자료가 없는 달(6~10월)은 []. UI 는 이 필드만 읽는다
 }
 ```
 
@@ -66,6 +67,9 @@ data = {
   "target_rate": 0.97, "target_on_time": int, "gap_to_target": int,   # 목표 달성에 더 필요한 정시 건수
   "meets_target": bool,                                                # 정시 건수 ≥ 목표 정시 건수(반올림 전 정수 비교)
   "causes": [{"cause": "picking_wait", "count": int}, ...],            # 합계 == delay_count
+  "top_cause": {"cause": str, "count": int} | None,   # 확인된 원인(unknown·0건 제외) 중 최다. 없으면 None. 동률이면 CAUSES 순서 첫 번째
+  "tied": [str, ...],                                  # 최다가 동률일 때만 그 원인 목록(2개 이상), 아니면 []
+  "unknown_count": int,                                # 원인 미확인('unknown') 건수. UI 는 순위·합산을 하지 않고 이 값만 읽는다
 }
 ```
 
@@ -139,6 +143,14 @@ severity({"cause": str, "delay_minutes": int, "customer_sla": str, "financial_kr
 - `shipment_alternatives(conn, shipment_id)` → 대체편 목록과 `chosen_extra_freight_krw`.
 - `quote_estimate(ship_n, ship_price, store_n, store_price, fixed_krw, margin_pct)` → `cost_krw`, `price_krw`, `profit_krw`(제안가 − 원가). 입력이 음수·비정수이거나 마진 범위 밖이면 `invalid`.
 - `on_time_target()` → `target_rate`(목표 정시율 단일 기준).
+
+### 4.10 `get_trend(conn) -> envelope`
+- data: `months`(월별 `{month, revenue, opex, profit, assumed, centers_assumed, customers_assumed, failed, centers|None, customers|None}`), `assumed_months`, `skipped`(`[{month, reason}]`).
+- `centers_assumed`/`customers_assumed`는 분해별 출처(True=가정 표에서 채움)이고 `assumed`는 둘 중 하나라도 True일 때 True. 화면의 '(가정)' 라벨은 분해별 플래그를 따른다.
+- 원장에 합계(ALL) 행이 있는 달은 월 요약이 고객 분해를 만들지 않으므로(`customers=[]`), 그 달의 고객 이익은 가정 표에서 채운다(가정 행도 없으면 `customers`는 None, 화면은 '자료 없음'). 합계와 대조되지 않은 고객 배부 자료를 확정으로 표시하지 않기 위함이다.
+- 가정 표에만 있고 월별 원장에 없는 달도 `failed=True`로 `months`에 남고 이유가 `skipped`에 적힌다.
+- 회사 합계(매출·운영비·이익)는 항상 확정 원장 값이다. 센터 정시율(`centers`)과 고객 이익(`customers`)은 **각각** 확정 자료(`monthly_ops`, 원장 고객 배부)가 있으면 그것을 쓰고, 없는 쪽만 가정 표(`trend_assumption`)로 채운다. 가정으로 채운 달만 `assumed=True`이며 `assumed_months`에 든다.
+- 월 요약이 실패한 달은 `failed=True`, 값은 모두 `None`(0이 아님)으로 `months`에 남고 이유는 `skipped`에 적힌다. 원장이 비어 있으면 `no_data`.
 
 ## 5. 변경 규칙
 
