@@ -95,3 +95,29 @@ def test_delay_conclusion_uses_calc_numbers():
 def test_settlement_conclusion():
     t = md(app_at("settlement"))
     assert "결론:" in t and "불일치" in t and "보류" in t
+
+
+# --- 리뷰 1회차 반영 ------------------------------------------------------------------
+
+def test_delay_conclusion_does_not_call_unknown_a_cause():
+    from app import ui_center
+    d = {"on_time_rate": 0.9, "target_rate": 0.97, "meets_target": False, "gap_to_target": 70, "delay_count": 100,
+         "causes": [{"cause": "unknown", "count": 100}]}
+    s = ui_center.delay_conclusion("C센터", d, "2026-11")
+    assert "가장 많은 원인" not in s and "원인 미확인 100건" in s
+    d["causes"] = [{"cause": "unknown", "count": 60}, {"cause": "picking_wait", "count": 40}]
+    s = ui_center.delay_conclusion("C센터", d, "2026-11")
+    assert "'피킹 대기'(40건)" in s and "원인 미확인 60건" in s
+
+
+def test_settlement_conclusion_counts_compared_rows_not_invoice_rows():
+    from app import ui_settlement
+    d = {"lines": [0] * 15, "matched": 10, "mismatches": [0] * 2, "held": [0] * 3}
+    s = ui_settlement.settlement_conclusion("2026-11", d)
+    assert "대조 15행" in s and "청구 15행" not in s and "일치 10건" in s and "불일치 2건" in s and "보류 3건" in s
+
+
+def test_demo_step_destinations():
+    dest = {t: p for t, _, p in U.DEMO_STEPS}
+    assert dest["개선안 비교"] == ("views/delay.py", "개선안 A/B 비교")  # A/B 탭은 센터 지연 화면에 있다
+    assert dest["정산 확인"][0] == "views/settlement.py" and dest["문제 발견"] is None

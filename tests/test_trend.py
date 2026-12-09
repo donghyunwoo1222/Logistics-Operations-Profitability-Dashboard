@@ -186,3 +186,37 @@ def test_assumption_caption_has_no_markdown_strikethrough():
 def test_overview_filter_no_data_behaviour_unchanged():
     at = app_at("overview", month="2026-10", center="C")
     assert "자료 없음" in " ".join(w.value for w in at.warning)
+
+
+# --- 리뷰 1회차 반영 ------------------------------------------------------------------
+
+def test_assumed_months_lists_only_months_shown_as_assumed(conn):
+    """확정 운영 자료가 있는 달은 가정 행이 있어도 assumed_months 에 넣지 않는다."""
+    conn.execute("INSERT INTO trend_assumption VALUES ('2026-11','C','D',100,50,1000000,2000000)")
+    d = calc.get_trend(conn)["data"]
+    assert "2026-11" not in d["assumed_months"] and d["assumed_months"] == list(ASSUMED)
+
+
+def test_failed_month_summary_is_reported_not_silently_dropped(conn, monkeypatch):
+    real = calc.get_month_summary
+
+    def fake(c, month, *a, **k):
+        return {"status": "no_data", "reason": "운영비 누락"} if month == "2026-09" else real(c, month, *a, **k)
+    monkeypatch.setattr(calc, "get_month_summary", fake)
+    d = calc.get_trend(conn)["data"]
+    assert "2026-09" not in [m["month"] for m in d["months"]]
+    assert d["skipped"] == [{"month": "2026-09", "reason": "운영비 누락"}] and "2026-09" not in d["assumed_months"]
+
+
+def test_trend_frames_keep_each_chart_when_other_breakdown_missing():
+    from app import ui_common as U
+    only_centers = [{"month": "2026-11", "assumed": False, "centers": {"A": {"rate": 0.98}}, "customers": None}]
+    f = U.trend_frames(only_centers)
+    assert f is not None and f["rate"].loc["2026-11", "A센터"] == pytest.approx(98.0) and f["profit"].empty
+    only_cust = [{"month": "2026-11", "assumed": False, "centers": None, "customers": {"A": {"profit": M}}}]
+    f = U.trend_frames(only_cust)
+    assert f is not None and f["rate"].empty and f["profit"].loc["2026-11", "고객 A"] == pytest.approx(1.0)
+
+
+def test_overview_caption_says_trend_ignores_month_selection():
+    assert "월 선택과 무관" in md(app_at("overview", month="2026-07"))
