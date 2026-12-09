@@ -107,6 +107,8 @@ def render_settlement(conn=None) -> None:
     d = rec["data"]
     lines = d["lines"]
     nm, nh = len(d["mismatches"]), len(d["held"])
+    st.markdown(f"**결론:** {month} 청구 {len(lines)}행 중 일치 {d['matched']}건, 불일치 {nm}건, 보류 {nh}건입니다. "
+                "보류는 금액을 추정하지 않고 사람이 확인합니다.")
 
     st.markdown('<div class="st-kpis">' + "".join([
         _tile("✔ 일치", f"{d['matched']}건", f"청구 {len(lines)}행 중", "st-k-ok"),

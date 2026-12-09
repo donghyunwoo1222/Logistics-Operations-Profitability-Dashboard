@@ -72,6 +72,22 @@ def signed_pct(x) -> str:
     return "전월 대비 —" if x is None else f"전월 대비 {x * 100:+.1f}%"
 
 
+def conclusion_line(d) -> str:
+    """선택한 범위의 결론 한 줄. 숫자·판정은 전부 calc 결과(d)에서 가져오고 여기서 새로 계산하지 않는다.
+    없는 자료(정시율·고객 이익)는 말하지 않는다. 원인은 단정하지 않는다."""
+    mom, ot = d["mom"], d["on_time"]
+    profit = f"영업이익 {fm(d['operating_profit'])}백만원"
+    if mom["available"] and mom["profit_change"] is not None:
+        profit += f"({signed_pct(mom['profit_change'])})"
+    parts = [profit]
+    if ot["rate"] is not None:
+        parts.append(f"정시 출고율 {pct(ot['rate'])}로 목표 {tgt(ot['target_rate'])} {'충족' if ot['meets_target'] else '미달'}")
+    loss = [c["customer"] for c in d["customers"] if c["profit"] < 0]
+    if loss:
+        parts.append("적자 고객 " + ", ".join(loss))
+    return "결론: " + ", ".join(parts) + ". 원인은 단정하지 않고 아래에서 좁혀 봅니다."
+
+
 def howto(*lines: str) -> None:
     """페이지 제목 바로 아래 '읽는 법' 블록. 이 화면이 답하는 것·먼저 볼 숫자·좋음/나쁨을 2~3줄로 적는다."""
     with st.expander("이 화면 읽는 법", expanded=True):

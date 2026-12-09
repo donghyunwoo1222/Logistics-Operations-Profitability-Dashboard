@@ -17,7 +17,20 @@ ot, tg = d["on_time"]["rate"], d["on_time"]["target_rate"]
 U.howto("이 화면이 답하는 것: 이번 달 장사가 남았는지, 약속한 정시 출고를 지켰는지.",
         f"먼저 볼 숫자: 영업이익 {U.fm(d['operating_profit'])}백만원(= 매출 {U.fm(d['revenue'])} − 운영비 {U.fm(d['opex'])})과 "
         f"정시 출고율 {U.pct(ot)}(목표 {U.pct(tg)}).",
-        f"좋음: 영업이익이 양수이고 전월보다 줄지 않음, 정시 출고율이 {U.pct(tg)} 이상. 나쁨: 붉은 '▼' 표시(적자·목표 미달).")
+        f"좋음: 영업이익이 양수이고 전월보다 줄지 않음, 정시 출고율이 {U.pct(tg)} 이상. 나쁨: 붉은 '▼' 표시(적자·목표 미달).",
+        U.conclusion_line(d))
+with st.container(border=True):
+    st.markdown("**시연 흐름 5단계** — 면접에서 이 순서로 보여 줍니다.")
+    for col, (title, note, page) in zip(st.columns(5), [
+            ("1. 문제 발견", "이 화면: 이익·정시율이 어디서 틀어졌나", None),
+            ("2. 센터·고객 좁히기", "어느 센터가 미달이고 어느 고객이 적자인지", ("views/analysis.py", "고객·센터 분석")),
+            ("3. 원인 보기", "지연 원인·주문, 통지문 초안", ("views/delay.py", "센터 지연·개선안")),
+            ("4. 개선안 비교", "개선안 A/B와 비용 절감을 가상으로 비교", ("views/simulator.py", "절감 시뮬레이터")),
+            ("5. 정산 확인", "청구액이 계약과 맞는지, 보류 건 처리", ("views/settlement.py", "정산 대조·검토 큐"))]):
+        col.markdown(f"**{title}**")
+        col.caption(note)
+        if page:
+            col.page_link(page[0], label=page[1])
 U.kpi_cards(d, ctx["prev"])
 
 st.subheader("월별 매출·운영비")
