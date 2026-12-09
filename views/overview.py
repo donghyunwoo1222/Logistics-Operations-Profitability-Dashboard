@@ -37,6 +37,27 @@ else:
     with st.expander("차트 원값 표 (백만원)"):
         st.dataframe(trend, hide_index=True, width="stretch")
 
+st.subheader("월별 추세: 센터 정시율·고객 이익")
+tr = calc.get_trend(conn)
+if tr["status"] != "ok":
+    st.info(U.NO_DATA)
+else:
+    st.caption("8~10월 센터·고객 분해는 **가정값**입니다(회사 합계는 확정값과 같습니다). 정시율과 고객 이익이 서로의 원인이라는 뜻이 아니며 "
+               "인과를 가정하지 않았습니다. 6~7월은 회사 합계만 있어 분해가 없고, 센터·고객 필터와 무관한 전체 추세입니다.")
+    det = [m for m in tr["data"]["months"] if m["centers"] and m["customers"]]
+    label = lambda m: f"{m['month']} (가정)" if m["assumed"] else m["month"]
+    rate = pd.DataFrame({f"{c}센터": [m["centers"][c]["rate"] * 100 for m in det] for c in sorted(det[0]["centers"])},
+                        index=[label(m) for m in det])
+    profit = pd.DataFrame({f"고객 {c}": [m["customers"][c]["profit"] / 1e6 for m in det] for c in sorted(det[0]["customers"])},
+                          index=[label(m) for m in det])
+    left, right = st.columns(2)
+    left.markdown("**센터별 정시 출고율(%)**")
+    left.line_chart(rate)
+    right.markdown("**고객별 영업이익(백만원)**")
+    right.line_chart(profit)
+    with st.expander("추세 원값 표"):
+        st.dataframe(rate.round(1).join(profit.round(1)), width="stretch")
+
 st.subheader("월간 리포트")
 with st.container(border=True):
     ui_center.render_report(conn, sc.month, sc.center, sc.customer)
