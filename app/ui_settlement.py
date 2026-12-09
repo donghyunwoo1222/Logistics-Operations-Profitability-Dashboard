@@ -120,7 +120,7 @@ def render_settlement(conn=None) -> None:
         _tile("▼▲ 불일치", f"{nm}건", "단가×수량과 청구액이 다름", "st-k-bad"),
         _tile("⏸ 보류", f"{nh}건", "금액을 추정하지 않고 사람 확인", "st-k-hold")]) + "</div>", unsafe_allow_html=True)
 
-    t_diff, t_queue, t_log = st.tabs(["청구 행별 대조", "검토 큐·처리", "처리 이력"])
+    t_diff, t_queue, t_log = st.tabs(["대조 행별 보기", "검토 큐·처리", "처리 이력"])
 
     with t_diff:
         st.markdown("**검증 예제 (차액 ±100,000원)**")
@@ -137,7 +137,7 @@ def render_settlement(conn=None) -> None:
                 f'<div class="v">{_won(m["diff_krw"], True)}</div>'
                 f'<div class="s">{r["confirmed_qty"]:,}건 × {r["contract_unit_price"]:,}원 = {r["expected_krw"]:,}원 · 청구 {r["billed_amount_krw"]:,}원</div></div>',
                 unsafe_allow_html=True)
-        st.markdown("**청구 행별 대조**")
+        st.markdown("**대조 행별 보기**")
         _lines_table(lines)
         dup = sum(r["reason"] == "duplicate_billing" for r in lines if r["verdict"] == "held")
         st.markdown(f"**재입력 안내** 같은 실적을 다시 청구한 행 {dup}건을 중복 청구로 보류해 합계에서 뺐습니다. "
