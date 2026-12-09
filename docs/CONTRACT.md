@@ -66,6 +66,9 @@ data = {
   "target_rate": 0.97, "target_on_time": int, "gap_to_target": int,   # 목표 달성에 더 필요한 정시 건수
   "meets_target": bool,                                                # 정시 건수 ≥ 목표 정시 건수(반올림 전 정수 비교)
   "causes": [{"cause": "picking_wait", "count": int}, ...],            # 합계 == delay_count
+  "top_cause": {"cause": str, "count": int} | None,   # 확인된 원인(unknown·0건 제외) 중 최다. 없으면 None. 동률이면 CAUSES 순서 첫 번째
+  "tied": [str, ...],                                  # 최다가 동률일 때만 그 원인 목록(2개 이상), 아니면 []
+  "unknown_count": int,                                # 원인 미확인('unknown') 건수. UI 는 순위·합산을 하지 않고 이 값만 읽는다
 }
 ```
 

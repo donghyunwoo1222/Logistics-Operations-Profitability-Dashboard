@@ -101,6 +101,11 @@ def get_center_delay(conn: sqlite3.Connection, month: str, center: str) -> dict:
     for r in late:
         counts[_cause(r["process"], r["cause_status"])] += 1
     tgt = target_on_time(total)
-    return ok({"total": total, "on_time": on_time, "delay_count": len(late), "on_time_rate": on_time / total,
+    known = [(c, counts[c]) for c in CAUSES if c != "unknown" and counts[c] > 0]  # '원인 미확인'은 원인이 아니라 확인 못 한 건수
+    top = max((n for _, n in known), default=None)
+    tied = [c for c, n in known if n == top] if top is not None else []
+    return ok({"top_cause": {"cause": tied[0], "count": top} if tied else None, "tied": tied if len(tied) > 1 else [],
+               "unknown_count": counts["unknown"],
+               "total": total, "on_time": on_time, "delay_count": len(late), "on_time_rate": on_time / total,
                "target_rate": target_rate(), "target_on_time": tgt, "meets_target": meets_target(on_time, total), "gap_to_target": max(0, tgt - on_time),
                "causes": [{"cause": c, "count": counts[c]} for c in CAUSES]})
