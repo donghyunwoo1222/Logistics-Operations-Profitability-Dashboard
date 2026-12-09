@@ -41,10 +41,13 @@ if ok:
             failed.append((m, r.get("reason")))
     trend = pd.DataFrame(rows)
     if len(trend) < len(window):
-        if sc.center or sc.customer:
+        # 필터 때문에 빠진 달(필터 없이는 요약이 되는 달)과 그 달 자료 자체의 문제를 구분한다
+        own = [(m, why) for m, why in failed
+               if not (sc.center or sc.customer) or calc.get_month_summary(conn, m)["status"] != "ok"]
+        if len(own) < len(failed):
             st.caption("센터·고객 필터는 자료가 있는 달만 표시됩니다(6~10월은 회사 전체 합계만 존재).")
-        else:  # 필터가 없는데 빠졌다면 필터 때문이 아니라 그 달 자료 문제다
-            st.caption("; ".join(f"{m}: 월 요약을 만들지 못해 이 차트에서 뺐습니다({why})" for m, why in failed))
+        if own:
+            st.caption("; ".join(f"{m}: 월 요약을 만들지 못해 이 차트에서 뺐습니다({why})" for m, why in own))
     if trend.empty:
         st.info(U.NO_DATA)
     else:

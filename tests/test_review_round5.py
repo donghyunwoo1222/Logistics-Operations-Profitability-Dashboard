@@ -95,3 +95,31 @@ def test_report_calls_amount_discrepancy_not_unit_price_mismatch():
     seed.seed(c)
     md = monthly_report.build(c, "2026-11")["markdown"]
     assert "금액 불일치 2행" in md and "단가 불일치" not in md  # 청구 단가는 계약과 같고 청구 금액만 다르다
+
+
+def test_confirmed_customer_rows_win_even_when_all_totals_exist(conn, monkeypatch):
+    """원장에 합계(ALL)와 고객 행이 함께 있어 월 요약의 customers 가 비어도, 고객 배부 자료가 있으면 확정으로 쓴다."""
+    from app import alloc
+    real = alloc.allocate_month
+
+    def fake(c, m):
+        if m == "2026-10":
+            return {"status": "ok", "reason": None, "data": {"customers": {
+                "D": {"center": "C", "revenue": 61 * M, "opex": 65 * M, "profit": -4 * M}}, "unallocated": {}}}
+        return real(c, m)
+    monkeypatch.setattr(alloc, "allocate_month", fake)
+    octo = {m["month"]: m for m in calc.get_trend(conn)["data"]["months"]}["2026-10"]
+    assert octo["customers_assumed"] is False and octo["customers"] == {"D": {"revenue": 61 * M, "opex": 65 * M, "profit": -4 * M}}
+    assert octo["centers_assumed"] is True  # 센터 정시율 확정 자료는 없으므로 그쪽만 가정
+
+
+def test_filtered_overview_still_reports_failures_not_caused_by_the_filter(monkeypatch):
+    real = calc.get_month_summary
+
+    def fake(c, m, center=None, customer=None):
+        if m == "2026-09":
+            return {"status": "no_data", "reason": "운영비 누락"}  # 필터와 무관하게 실패
+        return real(c, m, center, customer)
+    monkeypatch.setattr(calc, "get_month_summary", fake)
+    caps = " ".join(c.value for c in app_at("overview", center="A").caption)
+    assert "2026-09" in caps and "운영비 누락" in caps and "이 차트에서 뺐습니다" in caps

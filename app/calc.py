@@ -158,6 +158,11 @@ def get_trend(conn: sqlite3.Connection) -> dict:
         if d["customers"]:
             customers = {c["customer"]: {"revenue": c["revenue"], "opex": c["opex"], "profit": c["profit"]}
                          for c in d["customers"]}
+        else:  # 월 요약은 합계(ALL)가 있으면 고객 분해를 건너뛰므로, 고객 배부 자료가 따로 있으면 그것(확정)을 쓴다
+            al = alloc.allocate_month(conn, month)
+            if al["status"] == "ok" and al["data"]["customers"]:
+                customers = {c: {"revenue": v["revenue"], "opex": v["opex"], "profit": v["profit"]}
+                             for c, v in al["data"]["customers"].items()}
         centers_assumed = customers_assumed = False
         if month in assumed and (centers is None or customers is None):
             rows = conn.execute("SELECT center_id, customer_id, target_cnt, ontime_cnt, revenue_krw, opex_krw "
@@ -167,7 +172,7 @@ def get_trend(conn: sqlite3.Connection) -> dict:
                 c = a_centers.setdefault(r["center_id"], {"target": 0, "ontime": 0})
                 c["target"] += r["target_cnt"]
                 c["ontime"] += r["ontime_cnt"]
-                a_customers[r["customer_id"]] = {"revenue": r["revenue_krw"], "opex": r["opex_krw"],
+                a_customers[r["customer_id"]] = {"revenue": r["revenue_krw"], "opex": r["opex_krw"],  # 기본키(월, 고객)라 고객당 한 행
                                                  "profit": r["revenue_krw"] - r["opex_krw"]}
             if rows:
                 if centers is None:
