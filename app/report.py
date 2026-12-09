@@ -85,7 +85,7 @@ def build_report(conn, month: str, center: str | None = None, customer: str | No
 
     # 관측: 적자 고객(이익 < 0)
     for cu in d["customers"]:
-        if cu["profit"] < 0:
+        if cu["customer"] in d["loss_customers"]:  # 적자 판정은 calc
             u = cu["customer"]
             obs.append({"text": f"고객 {u}의 배부 손익은 {_m(cu['profit'])}로 적자입니다.",
                         "evidence": f"고객 {u} 매출 {_m(cu['revenue'])} − 운영비 {_m(cu['opex'])} = {_m(cu['profit'])} < 0"})

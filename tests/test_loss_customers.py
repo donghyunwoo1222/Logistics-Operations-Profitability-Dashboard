@@ -36,3 +36,21 @@ def test_conclusion_line_reads_only_the_field(conn):
     assert "적자 고객 D" in U.conclusion_line(d, sc)
     assert "적자" not in U.conclusion_line({**d, "loss_customers": []}, sc)  # profit<0 행이 있어도 필드가 비면 말하지 않는다
     assert "적자 고객 X" in U.conclusion_line({**d, "loss_customers": ["X"]}, sc)
+
+
+def test_report_and_analysis_follow_calc_loss_customers(conn, monkeypatch):
+    """보고서·분석 화면도 profit<0 을 직접 판정하지 않고 calc 의 loss_customers 를 따른다."""
+    from app import report
+    from tests._ui import app_at, md
+    real = calc.get_month_summary
+
+    def fake(c, m, *a, **k):
+        r = real(c, m, *a, **k)
+        if r["status"] == "ok":
+            r["data"] = {**r["data"], "loss_customers": []}  # D 의 이익은 음수 그대로지만 calc 가 적자라고 안 함
+        return r
+    monkeypatch.setattr(calc, "get_month_summary", fake)
+    obs = " ".join(o["text"] for o in report.build_report(conn, "2026-11")["data"]["observations"])
+    assert "적자" not in obs
+    at = app_at("analysis")
+    assert "▼ 적자" not in " ".join(str(df.value.to_string()) for df in at.dataframe)
