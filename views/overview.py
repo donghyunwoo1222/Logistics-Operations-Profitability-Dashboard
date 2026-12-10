@@ -19,13 +19,14 @@ if ok:
             f"정시 출고율 {U.pct(ot)}(목표 {U.pct(tg)}).",
             f"좋음: 영업이익이 양수이고 전월보다 줄지 않음, 정시 출고율이 {U.pct(tg)} 이상. 나쁨: 붉은 '▼' 표시(적자·목표 미달).")
     st.markdown("> " + U.conclusion_line(d, sc))
-with st.container(border=True):
-    st.markdown("**시연 흐름 5단계** — 면접에서 이 순서로 보여 줍니다.")
-    for i, (col, (title, note, page)) in enumerate(zip(st.columns(5), U.DEMO_STEPS), 1):
-        col.markdown(f"**{i}. {title}**")
-        col.caption(note)
+with st.expander("시연 흐름 5단계 — 이 순서로 화면을 보여 줍니다", expanded=False):
+    st.markdown("**시연 흐름 5단계**")
+    for i, (title, note, page) in enumerate(U.DEMO_STEPS, 1):
+        c1, c2, c3 = st.columns([2, 5, 3], vertical_alignment="center")
+        c1.markdown(f"**{i}. {title}**")
+        c2.caption(note)
         if page:
-            col.page_link(page[0], label=page[1])
+            c3.page_link(page[0], label=page[1])
 if ok:
     U.kpi_cards(d, ctx["prev"])
 
@@ -45,7 +46,7 @@ if ok:
         own = [(m, why) for m, why in failed
                if not (sc.center or sc.customer) or calc.get_month_summary(conn, m)["status"] != "ok"]
         if len(own) < len(failed):
-            st.caption("센터·고객 필터는 자료가 있는 달만 표시됩니다(6~10월은 회사 전체 합계만 존재).")
+            st.caption("센터·고객 필터를 건 범위에 자료가 없는 달은 차트에서 뺍니다(원장에 회사 전체 합계만 있는 달 등).")
         if own:
             st.caption("; ".join(f"{m}: 월 요약을 만들지 못해 이 차트에서 뺐습니다({why})" for m, why in own))
     if trend.empty:

@@ -23,9 +23,9 @@ ACTION_KO = {"approve": "승인", "hold": "보류", "reject": "반려"}
 NO_DATA = "—"
 
 CSS = """<style>
-.st-note{border-left:4px solid #92400e;background:#fff7ed;color:#1d2939;padding:.5rem .8rem;border-radius:0 6px 6px 0;font-size:.9rem;margin:.2rem 0 .8rem}
+.st-note{border:1px solid #92400e;background:#fff7ed;color:#1d2939;padding:.5rem .8rem;border-radius:6px;font-size:.9rem;margin:.2rem 0 .8rem}
 .st-ok{color:#0f766e;font-weight:700}.st-bad{color:#b42318;font-weight:700}.st-hold{color:#92400e;font-weight:700}
-.kpi.st-k-ok{border-top-color:#0f766e}.kpi.st-k-bad{border-top-color:#b42318}.kpi.st-k-hold{border-top:3px dashed #92400e}
+.kpi.st-k-ok{border-color:#0f766e}.kpi.st-k-bad{border-color:#b42318;background:#fef3f2}.kpi.st-k-hold{border:1px dashed #92400e;background:#fffaf0}
 .st-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.6rem;margin:.4rem 0 1rem}
 @media(max-width:480px){.st-kpis{grid-template-columns:1fr}}
 </style>"""

@@ -147,7 +147,7 @@ severity({"cause": str, "delay_minutes": int, "customer_sla": str, "financial_kr
 ### 4.10 `get_trend(conn) -> envelope`
 - data: `months`(월별 `{month, revenue, opex, profit, assumed, centers_assumed, customers_assumed, failed, centers|None, customers|None}`), `assumed_months`, `skipped`(`[{month, reason}]`).
 - `centers_assumed`/`customers_assumed`는 분해별 출처(True=가정 표에서 채움)이고 `assumed`는 둘 중 하나라도 True일 때 True. 화면의 '(가정)' 라벨은 분해별 플래그를 따른다.
-- 원장에 합계(ALL) 행이 있는 달은 월 요약이 고객 분해를 만들지 않으므로(`customers=[]`), 그 달의 고객 이익은 가정 표에서 채운다(가정 행도 없으면 `customers`는 None, 화면은 '자료 없음'). 합계와 대조되지 않은 고객 배부 자료를 확정으로 표시하지 않기 위함이다.
+- 원장에 합계(ALL) 행이 있는 달은 월 요약이 고객 분해를 만들지 않는다(`customers=[]`). 그 달에 고객 원장 행이 따로 있고 매출·운영비가 합계와 원 단위로 맞으면 그 배부를 확정으로 쓰고, 안 맞으면 고객 이익은 가정 표에서 채운다(가정 행도 없으면 `customers`는 None, 화면은 '자료 없음'). 합계와 대조되지 않은 고객 배부 자료를 확정으로 표시하지 않기 위함이다.
 - 가정 표에만 있고 월별 원장에 없는 달도 `failed=True`로 `months`에 남고 이유가 `skipped`에 적힌다.
 - 회사 합계(매출·운영비·이익)는 항상 확정 원장 값이다. 센터 정시율(`centers`)과 고객 이익(`customers`)은 **각각** 확정 자료(`monthly_ops`, 원장 고객 배부)가 있으면 그것을 쓰고, 없는 쪽만 가정 표(`trend_assumption`)로 채운다. 가정으로 채운 달만 `assumed=True`이며 `assumed_months`에 든다.
 - 월 요약이 실패한 달은 `failed=True`, 값은 모두 `None`(0이 아님)으로 `months`에 남고 이유는 `skipped`에 적힌다. 원장이 비어 있으면 `no_data`.

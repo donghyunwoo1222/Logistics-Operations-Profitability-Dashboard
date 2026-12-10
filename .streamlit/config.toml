@@ -1,2 +1,15 @@
 [theme]
 base = "light"
+primaryColor = "#0f766e"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f3f6f9"
+textColor = "#1d2939"
+borderColor = "#d0d9e4"
+baseRadius = "6px"
+font = "Pretendard"
+
+# 한글 숫자·표가 또렷한 가변 글꼴. 못 받으면 시스템 한글 글꼴로 대체된다.
+[[theme.fontFaces]]
+family = "Pretendard"
+url = "https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/public/variable/woff2/PretendardVariable.woff2"
+weight = "45 920"

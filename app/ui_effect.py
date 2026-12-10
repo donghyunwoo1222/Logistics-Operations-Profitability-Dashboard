@@ -20,9 +20,9 @@ CSS = """<style>
 .fx-tag{display:inline-block;border-radius:4px;padding:0 .45rem;font-size:.78rem;font-weight:700;margin-right:.35rem;white-space:nowrap}
 .fx-a{background:#fff7ed;color:#92400e;border:1.5px dashed #92400e}
 .fx-m{background:#0f766e;color:#fff;border:1.5px solid #0f766e}
-.kpi.fx-ka{border-top:3px dashed #92400e}
-.kpi.fx-km{border-top:3px solid #0f766e}
-.fx-note{border-left:4px solid #92400e;background:#fff7ed;color:#1d2939;padding:.5rem .8rem;border-radius:0 6px 6px 0;font-size:.9rem;margin:.2rem 0 .8rem}
+.kpi.fx-ka{border:1px dashed #92400e;background:#fffaf0}
+.kpi.fx-km{border-color:#0f766e}
+.fx-note{border:1px solid #92400e;background:#fff7ed;color:#1d2939;padding:.5rem .8rem;border-radius:6px;font-size:.9rem;margin:.2rem 0 .8rem}
 @media(max-width:480px){.fx-kpis{grid-template-columns:1fr}}
 </style>"""
 
@@ -56,7 +56,7 @@ def _bar(title: str, manual_min: float, auto_sec: float) -> alt.Chart:
         color=alt.Color("구분:N", scale=alt.Scale(domain=list(COLORS), range=list(COLORS.values())),
                         legend=alt.Legend(title=None, orient="bottom", labelLimit=240)),
         tooltip=["구분", "값"])
-    text = base.mark_text(dy=-8, fontSize=12, fontWeight="bold", color="#8b94a3").encode(text="값:N")
+    text = base.mark_text(dy=-8, fontSize=12, fontWeight="bold", color="#596579").encode(text="값:N")
     return (bars + text).properties(height=200, title=alt.TitleParams(title, anchor="start", fontSize=13))
 
 

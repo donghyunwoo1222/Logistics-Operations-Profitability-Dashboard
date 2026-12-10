@@ -136,13 +136,17 @@ def get_trend(conn: sqlite3.Connection) -> dict:
     - 센터 정시율(centers)과 고객 이익(customers)은 각각 확정 자료가 있으면 그것을, 없는 쪽만 trend_assumption 표의 **가정값**으로 채운다.
       centers_assumed / customers_assumed 가 분해별 출처이고 assumed 는 둘 중 하나라도 가정일 때 True. 시드에서는 8~10월이 둘 다 가정, 11월은 둘 다 확정.
     - 회사 합계(revenue/opex/profit)는 항상 확정 원장 값이다.
-    - 원장에 합계(ALL) 행이 있는 달은 월 요약이 고객 분해를 만들지 않으므로 고객 이익은 가정 표에서 채운다(합계와 대조되지 않은 배부를 확정으로 쓰지 않는다).
+    - 원장에 합계(ALL) 행이 있는 달은 월 요약이 고객 분해를 만들지 않는다. 그 달에 고객 원장 행이 따로 있고 매출·운영비가 합계와 원 단위로 맞으면 그 배부를 확정으로 쓰고, 안 맞으면 쓰지 않고 가정 표로 채운다.
     - 가정 표에만 있고 월별 원장에 없는 달은 failed=True 로 남기고 skipped 에 이유를 적는다. 가정 행이 없으면 customers 는 None(자료 없음).
     """
     assumed = {r[0] for r in conn.execute("SELECT DISTINCT service_month FROM trend_assumption")}
     out, skipped = [], []
     ledger_months = {r[0] for r in conn.execute("SELECT DISTINCT service_month FROM monthly_ledger")}
-    for month in sorted(ledger_months | assumed):  # 가정 표에만 있는 달도 조용히 사라지지 않게 함께 훑는다
+    span = sorted(ledger_months | assumed)
+    if span:  # 첫~끝 달 사이에 두 자료 모두에 없는 달이 있어도 가로축에서 사라지지 않게 빈칸으로 둔다
+        y, m, ey, em = int(span[0][:4]), int(span[0][5:]), int(span[-1][:4]), int(span[-1][5:])
+        span = [f"{y + (m - 1 + i) // 12}-{(m - 1 + i) % 12 + 1:02d}" for i in range((ey - y) * 12 + em - m + 1)]
+    for month in span:  # 가정 표에만 있는 달도 조용히 사라지지 않게 함께 훑는다
         s = get_month_summary(conn, month) if month in ledger_months else {"status": "no_data", "reason": "월별 원장에 이 달 자료가 없습니다"}
         if s["status"] != "ok":
             skipped.append({"month": month, "reason": s.get("reason")})  # 조용히 빼지 않고 이유를 남긴다
@@ -160,6 +164,13 @@ def get_trend(conn: sqlite3.Connection) -> dict:
         if d["customers"]:
             customers = {c["customer"]: {"revenue": c["revenue"], "opex": c["opex"], "profit": c["profit"]}
                          for c in d["customers"]}
+        else:  # 합계(ALL)가 있어 월 요약이 고객 분해를 건너뛴 달: 고객 배부가 합계와 원 단위로 맞을 때만 확정으로 쓴다
+            al = alloc.allocate_month(conn, month)
+            if al["status"] == "ok" and al["data"]["customers"]:
+                cs, un = al["data"]["customers"], al["data"]["unallocated"]
+                if (sum(v["revenue"] for v in cs.values()) == d["revenue"]
+                        and sum(v["opex"] for v in cs.values()) + sum(u["labor"] + u["other"] for u in un.values()) == d["opex"]):
+                    customers = {k: {"revenue": v["revenue"], "opex": v["opex"], "profit": v["profit"]} for k, v in cs.items()}
         centers_assumed = customers_assumed = False
         if month in assumed and (centers is None or customers is None):
             rows = conn.execute("SELECT center_id, customer_id, target_cnt, ontime_cnt, revenue_krw, opex_krw "
