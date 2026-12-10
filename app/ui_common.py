@@ -38,6 +38,12 @@ h3{margin-top:1.4rem!important;margin-bottom:.3rem!important}
 /* 이 화면 읽는 법: 접어 두어 첫 화면을 숫자에 쓴다. */
 [data-testid="stExpander"] summary{padding:.45rem .7rem;font-size:.92rem;color:var(--muted)}
 [data-testid="stExpander"]{border-color:var(--line)!important;background:#fff}
+/* 글이 길게 나오는 곳(리포트·결론): 한 줄을 짧게(약 40자), 줄 간격을 넓혀 눈이 줄을 잃지 않게 한다. 표·카드는 폭 제한 없음. */
+[data-testid="stMarkdownContainer"] p,[data-testid="stMarkdownContainer"] li{line-height:1.7}
+[data-testid="stMarkdownContainer"] ul{max-width:46rem;padding-left:1.3rem}
+[data-testid="stMarkdownContainer"] li{margin-bottom:.55rem}
+[data-testid="stMarkdownContainer"] li::marker{color:var(--teal)}
+[data-testid="stMarkdownContainer"] small.ev{display:block;margin-top:.15rem;font-size:.82rem;color:var(--muted);line-height:1.5}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.6rem;margin:.4rem 0 1rem}
 .kpi{border:1px solid var(--line);border-radius:6px;padding:.65rem .85rem;background:#fff}
 .kpi.bad{border-color:var(--bad);background:#fef3f2}

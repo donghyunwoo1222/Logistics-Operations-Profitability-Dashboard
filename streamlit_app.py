@@ -1,7 +1,7 @@
 """Streamlit 진입점. 왼쪽 메뉴(st.navigation)로 8개 페이지를 나누고, 공통 필터는 사이드바에 둔다.
 
 각 페이지는 views/*.py 이며 calc 함수 반환값만 렌더한다(계산식 복제 금지, docs/CONTRACT.md).
-메뉴 구성: 현황(개요·고객/센터 분석) · 개선(시뮬레이터·센터 지연) · 글로벌·정산 · 효과·보고. 모든 데이터는 가상이다.
+메뉴 구성: 매일 보기(개요·고객/센터 분석·센터 지연·정산 대조) · 필요할 때(시뮬레이터·글로벌 운송·자동화 효과·월간 보고서). 모든 데이터는 가상이다.
 """
 import streamlit as st
 
@@ -13,19 +13,15 @@ st.markdown(U.CSS, unsafe_allow_html=True)
 U.init_state()
 
 PAGES = {
-    "현황": [
+    "매일 보기": [
         st.Page("views/overview.py", title="개요", url_path="overview", default=True),
         st.Page("views/analysis.py", title="고객·센터 분석", url_path="analysis"),
-    ],
-    "개선": [
-        st.Page("views/simulator.py", title="절감 시뮬레이터", url_path="simulator"),
         st.Page("views/delay.py", title="센터 지연·개선안", url_path="delay"),
-    ],
-    "글로벌·정산": [
-        st.Page("views/global_ship.py", title="글로벌 운송", url_path="global"),
         st.Page("views/settlement.py", title="정산 대조·검토 큐", url_path="settlement"),
     ],
-    "효과·보고": [
+    "필요할 때": [
+        st.Page("views/simulator.py", title="절감 시뮬레이터", url_path="simulator"),
+        st.Page("views/global_ship.py", title="글로벌 운송", url_path="global"),
         st.Page("views/effect.py", title="자동화 효과", url_path="effect"),
         st.Page("views/monthly.py", title="월간 보고서", url_path="monthly"),
     ],

@@ -76,7 +76,7 @@ def render_report(conn, month, center, customer) -> None:
         if not d[key]:
             st.markdown(f"- {NO_DATA}: 이 범위에서 해당 항목이 없습니다.")
         for i in d[key]:
-            st.markdown(f"- {i['text']}  \n  <small>근거: {i['evidence']}</small>", unsafe_allow_html=True)
+            st.markdown(f"- {i['text']}<small class=\"ev\">근거: {i['evidence']}</small>", unsafe_allow_html=True)
     st.caption("규칙 기반 문장입니다. 숫자는 위 카드·표와 같은 집계 결과이며, 가설은 확인되기 전의 추정입니다.")
 
 
