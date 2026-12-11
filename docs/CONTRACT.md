@@ -1,6 +1,6 @@
 # 화면 ↔ 계산 계층 계약 (CONTRACT)
 
-**상태:** Draft · **개정:** 2 · 구현 스텁: `app/calc.py` · 합격 조건: `docs/AC.md`
+**상태:** Draft · **개정:** 3 · 구현 스텁: `app/calc.py` · 합격 조건: `docs/AC.md`
 이 문서만 보고 화면 담당과 계산 담당이 따로 작업할 수 있어야 한다. PLAN.md 7절의 "계약 함수(제안)"를 확정한 것이다.
 
 ## 1. 규칙
@@ -151,6 +151,27 @@ severity({"cause": str, "delay_minutes": int, "customer_sla": str, "financial_kr
 - 가정 표에만 있고 월별 원장에 없는 달도 `failed=True`로 `months`에 남고 이유가 `skipped`에 적힌다.
 - 회사 합계(매출·운영비·이익)는 항상 확정 원장 값이다. 센터 정시율(`centers`)과 고객 이익(`customers`)은 **각각** 확정 자료(`monthly_ops`, 원장 고객 배부)가 있으면 그것을 쓰고, 없는 쪽만 가정 표(`trend_assumption`)로 채운다. 가정으로 채운 달만 `assumed=True`이며 `assumed_months`에 든다.
 - 월 요약이 실패한 달은 `failed=True`, 값은 모두 `None`(0이 아님)으로 `months`에 남고 이유는 `skipped`에 적힌다. 원장이 비어 있으면 `no_data`.
+
+### 4.11 `get_cost_to_serve(conn, month, center=None, customer=None) -> envelope`
+- 고객별 주문당 매출·비용·이익(cost-to-serve). 분자 = 공통비 배부 후 고객 손익(`alloc.allocate_month`), 분모 = 대상 출고 건수(`monthly_ops.target_cnt`, 취소 제외, 배부와 같게 고객 소속 센터 행만). 원 단위 반올림(0.5는 0에서 먼 쪽, 적자도 대칭).
+- data: `customers`(`[{customer, center, orders, revenue_per_order, opex_per_order, profit_per_order, cost_per_order{labor,transport,other}, center_avg{revenue_per_order, opex_per_order}|None, gap_revenue, gap_opex}]`, 주문당 이익 낮은 순), `company`(표 안 고객 중 출고 건수 있는 고객 합계 `{orders, revenue_per_order, opex_per_order, profit_per_order}`, 미배부 공통비 제외).
+- `customers[]`에는 `revenue`, `opex`(원 단위 총액)도 있다. `center_avg`는 필터와 무관하게 그 센터에서 출고 건수가 있는 고객 기준이고, `gap_*`는 고객 값 − 센터 평균이다. 차이가 매출 쪽인지 비용 쪽인지 나눠 보일 뿐 원인 판정이 아니다.
+- 운영 실적 행이 없는 고객은 `orders`가 None(자료 없음)이고, 0건이면 0. 둘 다 주문당 값은 None. 회사 합계(ALL)만 있는 달은 `no_data`. 확정 표는 읽기만 한다.
+
+### 4.12 `get_repricing(conn, month, customer, margin_pct) -> envelope`
+- 한 고객이 목표 이익률(`margin_pct`, 0 이상 100 미만 정수 %)을 내려면 단가를 얼마로 하거나 비용을 얼마로 줄여야 하는지. 4.11 결과의 원 단위 총액에서 계산하고 반올림은 마지막에 한 번.
+- data: `customer, orders, margin_pct, revenue_per_order, opex_per_order`, `breakeven_price`(⌈운영비 ÷ 건수⌉), `target_price`(⌈운영비 ÷ (1 − 이익률) ÷ 건수⌉), `price_gap`(max(목표 단가 − 현재 주문당 매출, 0)), `monthly_revenue_gap`(max(목표 단가 × 건수 − 매출, 0)), `max_cost_at_current_price`(⌊매출 × (1 − 이익률) ÷ 건수⌋), `cost_gap`, `monthly_cost_gap`(max(운영비 − 매출 × (1 − 이익률), 0)).
+- 단가 길과 비용 길은 둘 중 하나를 고르는 기준이며 더하지 않는다. 건수는 이번 달 그대로라는 가정(가격 탄력성 미반영). 건수 자료가 없거나 운영비 ≤ 0이면 `no_data`.
+
+### 4.13 `get_inventory_plan(conn, month, center=None, customer=None) -> envelope`
+- 고객사 재고·수요 계획. `inventory_assumption`(전부 가정, 단위 박스)만 읽는다. 산식은 `app/inventory.py` 한 곳. 결과에 `assumed: True`와 가정값 `assumptions`가 붙는다.
+- 선택 월에서 거꾸로 달이 빠짐없이 이어진 구간만 쓴다. 수불(기초 + 입고 − 출고 = 기말, 이번 달 기초 = 지난달 기말)이 어긋나면 `invalid`.
+- data `customers[]`: `opening, inbound, outbound, ending, avg_inventory, turnover, days_of_supply`(평균재고 ÷ 이번 달 하루 출고, 실적), `forecast_next`(3개월 이동평균), `coverage_days`(기말 ÷ 예측 하루 출고), `mape, mape_months, forecast_rmse`(같은 방법으로 지난달을 예측한 오차, MAPE 는 실제 출고 0인 달 제외), `safety_stock`(⌈z × RMSE × √(리드타임 ÷ 30)⌉), `reorder_point`(⌈최근 3개월 출고 합 ÷ 3 × 리드타임 ÷ 30⌉ + 안전재고), `status`, `months_used`. 계산할 수 없는 값은 None.
+- `status`(앞의 것 우선): '무출고 재고 검토'(출고 0, 기말 > 0) → '보충 검토'(기말 < 재주문점) → '과잉 재고 검토'(커버 일수 > 45일) → '정상', 지표가 없으면 None. 고객 단위 선별 지표이며 입고 예정은 반영하지 않는다.
+
+### 4.14 `get_action_items(conn, month) -> envelope`
+- 그 달 회사 전체에서 검토할 일. 판정은 4.1·4.2·4.5·4.11·4.13 결과를 그대로 쓰고 새로 판정하지 않는다. 필터와 무관.
+- data: `items`(순서: `settlement_review{count(미결 행), queued(검토 대상 행), mismatch, held}` — 승인·보류·반려 기록이 있는 행은 count 에서 빠지고 미결이 0이면 항목 없음 → `loss_customer{customer, profit, profit_per_order}` → `ontime_miss{center, on_time, total, rate, target_rate, gap_to_target}` → `inventory{customer, status, ending, reorder_point, coverage_days, assumed}`), `sources{ledger: 'customer'|'total_only', ops, settlement, inventory_assumed}`, `unavailable`(자료가 없어 만들지 못한 판정과 사유. 0건으로 보이지 않게).
 
 ## 5. 변경 규칙
 

@@ -198,6 +198,164 @@ def get_trend(conn: sqlite3.Connection) -> dict:
     return ok({"months": out, "assumed_months": [m["month"] for m in out if m["assumed"]], "skipped": skipped})
 
 
+def _per(amount: int, n: int) -> int:
+    """정수 원 ÷ 건수, 원 단위 반올림(0.5 는 0 에서 먼 쪽). 음수(적자)도 대칭으로 반올림한다."""
+    s = -1 if amount < 0 else 1
+    return s * ((2 * abs(amount) + n) // (2 * n))
+
+
+def get_cost_to_serve(conn: sqlite3.Connection, month: str,
+                      center: str | None = None, customer: str | None = None) -> dict:
+    """고객별 주문당 매출·비용·이익(cost-to-serve). 분자는 공통비 배부 후 고객 손익(alloc), 분모는 대상 출고 건수(monthly_ops.target_cnt).
+
+    data: {customers: [{customer, center, orders, revenue_per_order, opex_per_order, profit_per_order,
+                        cost_per_order: {labor, transport, other},
+                        center_avg: {revenue_per_order, opex_per_order} | None,  # 그 센터 전체 고객 기준(필터 무관)
+                        gap_revenue, gap_opex}],  # 고객 주문당 값 − 센터 평균. 차이를 보여 줄 뿐 원인은 아니다. 주문당 이익 낮은 순
+           company: {orders, revenue_per_order, opex_per_order, profit_per_order} | None}  # 필터 고객 합계(미배부 공통비 제외)
+    주문당 값은 원 단위 반올림이라 항목 합이 총액 ÷ 건수와 1원 다를 수 있다. 출고 건수가 0인 고객은 주문당 값이 None.
+    회사 전체 합계만 있는 달(6~10월)은 고객별 원장이 없어 no_data.
+    """
+    if err := month_error(month):
+        return invalid(err)
+    r = alloc.allocate_month(conn, month)
+    if r["status"] != "ok":
+        return r if r["status"] == "invalid" else no_data(f"{month} 은 고객별 원장이 없어 주문당 원가를 계산할 수 없음")
+    cnt = {row["customer_id"]: row["n"] for row in conn.execute(  # 배부(alloc)와 같은 키: 고객 소속 센터의 출고 건수만 센다
+        "SELECT o.customer_id, SUM(o.target_cnt) n FROM monthly_ops o JOIN customer c "
+        "ON c.customer_id=o.customer_id AND c.center_id=o.center_id WHERE o.service_month=? GROUP BY o.customer_id", (month,))}
+    pick = {c: v for c, v in r["data"]["customers"].items()
+            if (not center or v["center"] == center) and (not customer or c == customer)}
+    if not pick:
+        return no_data(f"{month} 센터 {center or '전체'}·고객 {customer or '전체'} 자료 없음")
+    allc = r["data"]["customers"]
+    cavg = {}  # 센터 평균(그 센터에서 출고 건수가 있는 고객 합계 ÷ 건수, 필터와 무관). 건수 없는 고객 금액은 분모 없이 분자만 키우므로 뺀다
+    for ctr in {v["center"] for v in pick.values()}:
+        mem = [c for c, v in allc.items() if v["center"] == ctr and cnt.get(c)]
+        n = sum(cnt[c] for c in mem)
+        cavg[ctr] = {"revenue_per_order": _per(sum(allc[c]["revenue"] for c in mem), n),
+                     "opex_per_order": _per(sum(allc[c]["opex"] for c in mem), n)} if n else None
+    rows = []
+    for c, v in sorted(pick.items()):
+        n, avg = cnt.get(c), cavg[v["center"]]  # 운영 실적 행이 없으면 None(자료 없음), 0 건과 구분한다
+        rpo, opo = (_per(v["revenue"], n), _per(v["opex"], n)) if n else (None, None)
+        rows.append({"customer": c, "center": v["center"], "orders": n, "revenue": v["revenue"], "opex": v["opex"],
+                     "revenue_per_order": rpo, "opex_per_order": opo,
+                     "profit_per_order": _per(v["profit"], n) if n else None,
+                     "cost_per_order": {k: _per(v[k], n) for k in alloc.COSTS} if n else None,
+                     "center_avg": avg,
+                     "gap_revenue": rpo - avg["revenue_per_order"] if n and avg else None,
+                     "gap_opex": opo - avg["opex_per_order"] if n and avg else None})
+    rows.sort(key=lambda x: (x["profit_per_order"] is None, x["profit_per_order"] or 0, x["customer"]))
+    tot_n = sum(x["orders"] or 0 for x in rows)
+    counted = [pick[x["customer"]] for x in rows if x["orders"]]  # 건수 없는 고객 금액은 분모 없이 분자만 키우므로 뺀다
+    rev, opex = sum(v["revenue"] for v in counted), sum(v["opex"] for v in counted)
+    company = {"orders": tot_n, "revenue_per_order": _per(rev, tot_n), "opex_per_order": _per(opex, tot_n),
+               "profit_per_order": _per(rev - opex, tot_n)} if tot_n else None
+    return ok({"customers": rows, "company": company})
+
+
+def get_repricing(conn: sqlite3.Connection, month: str, customer: str, margin_pct: int) -> dict:
+    """적자·저마진 고객의 재협상 기준(CONTRACT 4.12). 단가로 메우는 길과 비용으로 메우는 길을 따로 계산한다(섞지 않음).
+
+    data: {customer, orders, margin_pct, revenue_per_order, opex_per_order,
+           breakeven_price,            # 손익분기 주문당 단가 = 운영비 총액 ÷ 건수, 원 단위 올림
+           target_price,               # 목표 이익률 단가 = 운영비 총액 ÷ (1 − 이익률) ÷ 건수, 원 단위 올림
+           price_gap, monthly_revenue_gap,                 # max(목표 단가 − 현재 주문당 매출, 0) / max(목표 단가 × 건수 − 매출 총액, 0)
+           max_cost_at_current_price, cost_gap, monthly_cost_gap}  # 주문당 비용 상한(내림)과 초과분 / max(운영비 총액 − 상한 총액, 0)
+    물량은 그 달 출고 건수 그대로라는 가정이다. 단가 인상이 물량에 주는 영향은 계산하지 않는다.
+    """
+    if isinstance(margin_pct, bool) or not isinstance(margin_pct, int) or not 0 <= margin_pct < 100:  # 입력 오류가 먼저
+        return invalid("목표 이익률은 0 이상 100 미만 정수(%)여야 한다")
+    r = get_cost_to_serve(conn, month, customer=customer)
+    if r["status"] != "ok":
+        return r
+    x = r["data"]["customers"][0]
+    if not x["orders"]:
+        return no_data(f"{month} 고객 {customer} 출고 건수 자료 없음")
+    if x["opex"] <= 0:
+        return no_data(f"{month} 고객 {customer} 운영비가 0 이하라 단가 기준을 계산할 수 없음")
+    n, rev_t, opex_t = x["orders"], x["revenue"], x["opex"]
+    # 반올림은 마지막에 한 번만: 단가 기준은 총액에서 올림(그 단가면 확실히 목표 달성), 비용 상한은 내림
+    be = -(-opex_t // n)
+    tp = -(-opex_t * 100 // ((100 - margin_pct) * n))
+    cap_t = rev_t * (100 - margin_pct) // 100  # 현재 매출로 목표를 낼 수 있는 운영비 총액 상한
+    return ok({"customer": customer, "orders": n, "margin_pct": margin_pct, "revenue_per_order": x["revenue_per_order"],
+               "opex_per_order": x["opex_per_order"], "breakeven_price": be, "target_price": tp,
+               "price_gap": max(tp - x["revenue_per_order"], 0), "monthly_revenue_gap": max(tp * n - rev_t, 0),
+               "max_cost_at_current_price": cap_t // n, "cost_gap": max(x["opex_per_order"] - cap_t // n, 0),
+               "monthly_cost_gap": max(opex_t - cap_t, 0)})
+
+
+def get_action_items(conn: sqlite3.Connection, month: str) -> dict:
+    """그 달 회사 전체에서 사람이 검토할 일을 모은다(CONTRACT 4.14). 판정은 각 calc 함수 결과를 그대로 쓰고 새로 판정하지 않는다.
+
+    순서: 정산 검토(돈) → 적자 고객 → 정시율 미달 센터 → 재고 판정(가정). 필터와 무관한 회사 전체 기준.
+    data: {items: [{kind, ...}], sources: {ledger: 'customer'|'total_only', ops, settlement, inventory_assumed},
+           unavailable: [사유]}  # 자료가 없어 만들지 못한 판정은 빼고 사유를 남긴다(0건으로 보이지 않게)
+    """
+    if err := month_error(month):
+        return invalid(err)
+    s = get_month_summary(conn, month)
+    if s["status"] != "ok":
+        return s
+    items, unavailable = [], []
+    has_ledger_detail = s["data"]["cost"] is not None
+    has_ops = s["data"]["on_time"]["total"] > 0
+    st = reconcile_settlement(conn, month)
+    if st["status"] == "ok":
+        from app import review_queue  # 사람이 이미 승인·보류·반려한 행은 '검토할 일'에서 뺀다
+        q = review_queue.build_queue(conn, month)["data"]["summary"]
+        mm, hd = len(st["data"]["mismatches"]), len(st["data"]["held"])
+        if q["pending"]:
+            items.append({"kind": "settlement_review", "count": q["pending"], "queued": q["queued"], "mismatch": mm, "held": hd})
+    else:
+        unavailable.append(f"정산: {st['reason']}")
+    if has_ledger_detail:
+        cts = get_cost_to_serve(conn, month)
+        ppo = {x["customer"]: x["profit_per_order"] for x in cts["data"]["customers"]} if cts["status"] == "ok" else {}
+        if cts["status"] != "ok":
+            unavailable.append(f"주문당 이익: {cts['reason']}")
+        for c in sorted(s["data"]["customers"], key=lambda c: c["profit"]):
+            if c["customer"] in s["data"]["loss_customers"]:
+                items.append({"kind": "loss_customer", "customer": c["customer"], "profit": c["profit"],
+                              "profit_per_order": ppo.get(c["customer"])})
+    if has_ops:
+        for (ctr,) in conn.execute("SELECT center_id FROM center ORDER BY center_id").fetchall():
+            dl = get_center_delay(conn, month, ctr)
+            if dl["status"] == "ok" and dl["data"]["meets_target"] is False:
+                items.append({"kind": "ontime_miss", "center": ctr, "on_time": dl["data"]["on_time"], "total": dl["data"]["total"],
+                              "rate": dl["data"]["on_time_rate"], "target_rate": dl["data"]["target_rate"],
+                              "gap_to_target": dl["data"]["gap_to_target"]})
+    if not (has_ledger_detail and has_ops):
+        unavailable.append(f"고객·센터 판정: {month} 은 고객별 원장 또는 센터 운영 실적이 없음")
+    inv = get_inventory_plan(conn, month)
+    if inv["status"] == "ok":
+        order = {"보충 검토": 0, "무출고 재고 검토": 1, "과잉 재고 검토": 2}
+        for x in sorted((x for x in inv["data"]["customers"] if x["status"] in order), key=lambda x: (order[x["status"]], x["customer"])):
+            items.append({"kind": "inventory", "customer": x["customer"], "status": x["status"], "ending": x["ending"],
+                          "reorder_point": x["reorder_point"], "coverage_days": x["coverage_days"], "assumed": True})
+    else:
+        unavailable.append(f"재고: {inv['reason']}")
+    return ok({"items": items, "unavailable": unavailable,
+               "sources": {"ledger": "customer" if has_ledger_detail else "total_only", "ops": has_ops,
+                           "settlement": st["status"] == "ok", "inventory_assumed": inv["status"] == "ok"}})
+
+
+def get_inventory_plan(conn: sqlite3.Connection, month: str,
+                       center: str | None = None, customer: str | None = None) -> dict:
+    """고객사 재고·수요 계획(**가정 데이터**, CONTRACT 4.13).
+
+    data: {assumed: True, assumptions: {days_per_month, lead_time_days, service_level, z, ma_window, overstock_days, unit},
+           customers: [{customer, center, months_used, opening, inbound, outbound, ending, avg_inventory, turnover,
+                        days_of_supply, forecast_next, coverage_days, mape, mape_months, forecast_rmse,
+                        safety_stock, reorder_point, status}]}
+    이어진 달이 이동평균 기간보다 짧으면 예측은 None, 지난 예측 오차가 없으면 안전재고·재주문점은 None. 수불이 안 맞으면 invalid.
+    """
+    from app import inventory  # 지연 import: 순환 참조 방지(구현은 inventory.py)
+    return inventory.get_inventory_plan(conn, month, center, customer)
+
+
 def get_center_delay(conn: sqlite3.Connection, month: str, center: str) -> dict:
     """센터 지연 현황.
 

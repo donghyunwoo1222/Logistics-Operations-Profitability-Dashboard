@@ -53,6 +53,18 @@ CREATE TABLE IF NOT EXISTS trend_assumption (
   PRIMARY KEY (service_month, customer_id)
 );
 
+-- 고객사 재고(3PL 이 보관하는 고객 화물) 월별 수불. **전부 가정값**(단위 박스, 주문 건수와 단위가 다르다). 확정 표와 섞지 않는다.
+-- 기초 + 입고 − 출고 = 기말, 이번 달 기초 = 지난달 기말 은 inventory.py 가 대사하고 어긋나면 invalid 로 드러낸다.
+CREATE TABLE IF NOT EXISTS inventory_assumption (
+  service_month TEXT NOT NULL CHECK (service_month GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]'),
+  customer_id   TEXT NOT NULL REFERENCES customer(customer_id),
+  opening_qty   INTEGER NOT NULL CHECK (opening_qty >= 0),
+  inbound_qty   INTEGER NOT NULL CHECK (inbound_qty >= 0),
+  outbound_qty  INTEGER NOT NULL CHECK (outbound_qty >= 0),
+  ending_qty    INTEGER NOT NULL CHECK (ending_qty >= 0),
+  PRIMARY KEY (service_month, customer_id)
+);
+
 -- 유효 계약 단가. valid_to 의 '9999-12-31' 은 종료일 없음. 양 끝 날짜 포함.
 CREATE TABLE IF NOT EXISTS contract_rate (
   rate_id        INTEGER PRIMARY KEY,
