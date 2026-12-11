@@ -19,6 +19,7 @@ if ok:
             f"정시 출고율 {U.pct(ot)}(목표 {U.pct(tg)}).",
             f"좋음: 영업이익이 양수이고 전월보다 줄지 않음, 정시 출고율이 {U.pct(tg)} 이상. 나쁨: 붉은 '▼' 표시(적자·목표 미달).")
     st.markdown("> " + U.conclusion_line(d, sc))
+U.action_items(conn, U.scope().month)  # 회사 전체 기준이라 필터 범위에 손익 자료가 없어도 보인다
 with st.expander("시연 흐름 5단계 — 이 순서로 화면을 보여 줍니다", expanded=False):
     st.markdown("**시연 흐름 5단계**")
     for i, (title, note, page) in enumerate(U.DEMO_STEPS, 1):

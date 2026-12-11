@@ -169,6 +169,62 @@ def conclusion_line(d, sc) -> str:
     return f"결론: {where} " + ", ".join(parts) + ". 원인은 단정하지 않고 아래에서 좁혀 봅니다."
 
 
+_ACTION_PAGE = {"settlement_review": ("views/settlement.py", "정산 →"), "loss_customer": ("views/analysis.py", "원가 →"),
+                "ontime_miss": ("views/delay.py", "지연 →"), "inventory": ("views/analysis.py", "재고 →")}
+
+
+def _action_text(i: dict) -> str:
+    """calc.get_action_items 항목 하나를 문장으로. 숫자는 항목 값을 표시 형식만 바꿔 쓴다."""
+    k = i["kind"]
+    if k == "settlement_review":
+        return (f"**정산** · 검토 대상 {i['queued']}행(금액 불일치 {i['mismatch']} · 보류 {i['held']}) 중 미결 {i['count']}행. "
+                "승인·보류·반려와 사유 기록이 필요합니다.")
+    if k == "loss_customer":
+        ppo = f", 주문당 {i['profit_per_order']:,}원" if i["profit_per_order"] is not None else ""
+        return f"**고객 손익** · 고객 {i['customer']} 영업이익 {fm(i['profit'])}백만원{ppo}. 계약 단가·배부 기준 확인과 재협상 기준 검토."
+    if k == "ontime_miss":
+        return (f"**서비스 수준** · {CENTER_NAMES.get(i['center'], i['center'])} 정시 출고율 {pct(i['rate'])}"
+                f"({i['on_time']:,}/{i['total']:,}), 목표 {tgt(i['target_rate'])}까지 {i['gap_to_target']:,}건 부족. 지연 원인 확인.")
+    rop = f", 재주문점 {i['reorder_point']:,}" if i["reorder_point"] is not None else ""
+    days = f", 현재고 {i['coverage_days']:.0f}일분" if i["coverage_days"] is not None else ""
+    return f"**재고(가정)** · 고객 {i['customer']} {i['status']}: 기말 {i['ending']:,}박스{rop}{days}. 고객사와 협의."
+
+
+def action_items(conn, month: str) -> None:
+    """개요 상단 '오늘 검토할 일'. 판정과 숫자는 calc.get_action_items 결과만 쓴다. 필터와 무관한 회사 전체 기준."""
+    from app import ui_settlement  # 정산 승인·보류·반려는 정산 화면의 세션 DB 에 쌓이므로 같은 DB 를 읽는다
+    r = calc.get_action_items(ui_settlement.work_conn(conn), month)
+    with st.container(border=True):
+        st.markdown(f"**{month} 검토할 일** · 회사 전체")
+        if r["status"] != "ok":
+            st.caption(f"{NO_DATA}: {r['reason']}")
+            return
+        items = r["data"]["items"]
+        if not items:
+            st.caption("규칙에 걸린 항목이 없습니다.")
+        for i in items:
+            a, b = st.columns([6, 1], vertical_alignment="center")
+            a.markdown(_action_text(i))
+            page, label = _ACTION_PAGE[i["kind"]]
+            b.page_link(page, label=label)
+        src = r["data"]["sources"]
+        basis = ["손익: " + ("고객별 확정 원장" if src["ledger"] == "customer" else "회사 합계만(고객·센터 판정 없음)"),
+                 "운영 실적: " + ("확정" if src["ops"] else NO_DATA), "정산: " + ("대조함" if src["settlement"] else NO_DATA),
+                 "재고: " + ("가정 데이터" if src["inventory_assumed"] else NO_DATA)]
+        st.caption("자료 기준 — " + " · ".join(basis) + ". " + " ".join(r["data"]["unavailable"]))
+
+
+def csv_bytes(rows: list[dict]) -> bytes:
+    """엑셀에서 한글이 깨지지 않는 CSV(UTF-8 BOM). 빈 값(None)은 빈칸으로 둔다(0으로 채우지 않음)."""
+    return pd.DataFrame(rows).convert_dtypes().to_csv(index=False).encode("utf-8-sig")  # 빈칸 있는 정수 열도 소수점 없이
+
+
+def csv_button(rows: list[dict], name: str, key: str) -> None:
+    """엑셀용 CSV 내려받기. rows 는 calc 결과의 원값(원·건·박스 숫자)이어야 엑셀에서 다시 더할 수 있다."""
+    if rows:
+        st.download_button("엑셀용 CSV 내려받기", csv_bytes(rows), file_name=name, mime="text/csv", key=key)
+
+
 def howto(*lines: str) -> None:
     """페이지 제목 바로 아래 '읽는 법' 블록. 이 화면이 답하는 것·먼저 볼 숫자·좋음/나쁨을 2~3줄로 적는다."""
     with st.expander("이 화면 읽는 법", expanded=False):

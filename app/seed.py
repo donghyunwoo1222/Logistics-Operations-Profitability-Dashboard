@@ -57,6 +57,28 @@ TREND_ASSUMED = [
     ("2026-10", "C", "C", 3600, 3276, 100.5, 85.5), ("2026-10", "C", "D", 2900, 2639, 61, 65),
 ]
 
+# 고객사 재고 수불(**전부 가정**, inventory_assumption 표, 단위 박스). 6~11월.
+# 고객: (6월 기초, [월별 출고], [월별 기말]). 입고 = 기말 − 기초 + 출고 로 만들어 수불이 항상 맞는다.
+# 모양은 계획 지표를 보여 주기 위한 가정이다: A 안정, B 재고 누적(재고 일수 높음), C 출고 증가·재고 감소(보충 시점), D 출고 들쭉날쭉(예측 오차 큼).
+# 손익·지연 자료와 인과로 엮지 않았다.
+INV_MONTHS = ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]
+INVENTORY_ASSUMED = {
+    "A": (23500, [28000, 28500, 29000, 29500, 30000, 30500], [24000, 24500, 25000, 25200, 25500, 26000]),
+    "B": (28000, [19000, 19500, 19800, 20000, 20200, 20500], [30000, 33000, 36000, 38000, 40000, 42000]),
+    "C": (8200, [9000, 9500, 10000, 11000, 12000, 13500], [8000, 7800, 7500, 7000, 6500, 6000]),
+    "D": (8800, [7000, 9800, 6200, 10500, 6800, 9900], [9000, 8500, 9200, 8800, 9100, 8700]),
+}
+
+
+def _inventory_rows():
+    rows = []
+    for cust, (opening, outs, ends) in INVENTORY_ASSUMED.items():
+        for month, out, end in zip(INV_MONTHS, outs, ends):
+            rows.append((month, cust, opening, end - opening + out, out, end))
+            opening = end
+    return rows
+
+
 SHIFTS = ["day", "evening", "night"]
 SHIFT_W = [50, 35, 15]
 CUTOFF_HOUR = {"day": 12, "evening": 18, "night": 23}
@@ -71,7 +93,7 @@ PLANTED_ERRORS = [
 ]
 PLANTED_COUNTS = {"missing_rate": 2, "unit_mismatch": 2, "duplicate": 3}
 
-_TABLES = ["trend_assumption", "notification", "extra_freight", "shipment_leg", "shipment", "global_assumption", "billing_line", "service_actual", "contract_rate", "orders", "monthly_ops",
+_TABLES = ["inventory_assumption", "trend_assumption","notification", "extra_freight", "shipment_leg", "shipment", "global_assumption", "billing_line", "service_actual", "contract_rate", "orders", "monthly_ops",
            "monthly_ledger", "fx_snapshot", "partner", "customer", "center"]
 
 
@@ -191,6 +213,7 @@ def seed(conn):
             conn.execute("INSERT INTO monthly_ledger VALUES (?,'ALL','opex',?)", (month, int(opex * M)))
         conn.executemany("INSERT INTO trend_assumption VALUES (?,?,?,?,?,?,?)",
                          [(m, ce, cu, t, o, round(rev * M), round(opx * M)) for m, ce, cu, t, o, rev, opx in TREND_ASSUMED])
+        conn.executemany("INSERT INTO inventory_assumption VALUES (?,?,?,?,?,?)", _inventory_rows())
         _settlement(conn)
         _global_case(conn)
         # 감사 로그는 지울 수 없으므로 seed 가 비우지 않는다. 표지 행은 한 번만 넣는다.
